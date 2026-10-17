@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>مشغل هادئ</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0e1311">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f2f4f3;--fg:#16201c;--mut:#6b7872;--line:#d5dcd8;--acc:#0f5c4d;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1311;--fg:#e6ece8;--mut:#8b9993;--line:#243029;--acc:#5fc7ae;--on:#0e1311}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--fg);font:400 17px/1.7 "IBM Plex Sans Arabic",system-ui,Tahoma,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto;padding:28px 18px 60px}
+.hide{display:none!important}
+button,input{font:inherit;color:inherit}
+form{display:flex;flex-direction:column;gap:10px;margin-top:8vh}
+label{font-weight:600;font-size:22px}
+input{width:100%;padding:16px;background:transparent;border:2px solid var(--fg);border-radius:6px;direction:ltr;text-align:left}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px}
+.go{flex:1;padding:14px;border:0;border-radius:6px;background:var(--acc);color:var(--on);font-weight:600;cursor:pointer}
+.ghost{padding:14px 18px;border:2px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+#err{color:#c0392b;min-height:1.7em;margin:0}
+h2{font-size:17px;font-weight:600;margin:44px 0 6px;color:var(--mut)}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.item{flex:1;position:relative;text-align:start;background:none;border:0;padding:14px 0 16px;cursor:pointer;min-width:0}
+.t{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m{display:block;font-size:14px;color:var(--mut)}
+.item i{position:absolute;inset-inline-start:0;bottom:-1px;height:3px;background:var(--acc)}
+.del{background:none;border:0;color:var(--mut);font-size:22px;padding:0 10px;cursor:pointer}
+.mut{color:var(--mut)}
+#bar{display:flex;align-items:center;gap:12px;padding:10px 14px}
+#ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}
+#stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;max-height:calc(100vh - 70px)}
+#stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#cover{position:absolute;inset:0;z-index:2;background:#000;color:#ddd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#msg{padding:16px 18px;color:var(--mut)}
+.link{background:none;border:0;color:var(--mut);text-decoration:underline;padding:0;cursor:pointer}
+#set{margin-top:34px}#set summary{cursor:pointer;color:var(--mut)}#set input{margin:8px 0}
+.pi{display:flex;gap:12px;width:100%;text-align:start;background:none;border:0;padding:12px 0;cursor:pointer}
+.pi span:first-child{color:var(--mut);min-width:2.2em}
+#pcont{width:100%;margin:10px 0 6px}
+.pi.now .t{color:var(--acc)}
+</style>
+</head>
+<body>
+<section id="home"><main>
+  <form id="f">
+    <label for="u">الصق رابط فيديو أو قائمة</label>
+    <input id="u" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://youtube.com/…">
+    <p id="err" role="alert"></p>
+    <div class="row"><button class="go" type="submit">شغّل</button><button class="ghost" type="button" id="paste">لصق</button></div>
+  </form>
+  <h2>كمّل من حيث وقفت</h2>
+  <ul id="hist"></ul>
+</main></section>
+
+
+<section id="view" class="hide">
+  <div id="bar"><button class="ghost" id="back">رجوع</button><span id="ttl"></span></div>
+  <div id="stage"></div>
+  <div style="max-width:720px;margin:0 auto;padding:0 18px"><ul id="plist"></ul></div>
+  <div id="cover" class="hide"><span>انتهى</span><button class="ghost" id="back2">رجوع</button></div>
+  <p id="msg"></p>
+</section>
+
+<script>
+const $=s=>document.querySelector(s), KEY='calm-player-history-v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=s=>{s=s|0;const h=s/3600|0,m=(s%3600)/60|0,x=s%60,p=n=>String(n).padStart(2,'0');return (h?h+':'+p(m):m)+':'+p(x)};
+let hist={},player=null,cur=null,tick=null,listTimer=null;
+try{hist=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(hist))}catch(e){}};
+
+function parse(text){
+  const m=(text||'').match(/https?:\/\/[^\s]+/); if(!m) return null;
+  let u; try{u=new URL(m[0])}catch(e){return null}
+  const h=u.hostname.replace(/^(www\.|m\.|music\.)/,'');
+  let v=null;
+  if(h==='youtu.be') v=u.pathname.slice(1,12);
+  else if(h==='youtube.com'){
+    v=u.searchParams.get('v');
+    const p=u.pathname.match(/^\/(shorts|embed|live)\/([\w-]{11})/); if(p) v=p[2];
+  } else return null;
+  let list=u.searchParams.get('list');
+  if(list&&/^(RD|WL|LL)/.test(list)) list=null;
+  if(!v&&!list) return null;
+  return {v:v&&v.slice(0,11),list,index:parseInt(u.searchParams.get('index'))||0,t:parseInt(u.searchParams.get('t'))||0};
+}
+
+function render(){
+  const ids=Object.keys(hist).sort((a,b)=>hist[b].updated-hist[a].updated);
+  $('#hist').innerHTML=ids.length?ids.map(k=>{const e=hist[k],pct=e.dur?Math.min(100,e.t/e.dur*100|0):0;
+    return `<li data-k="${esc(k)}"><button class="item"><span class="t">${esc(e.title)}</span><span class="m">${e.list?'قائمة'+(e.ptitle?' «'+esc(e.ptitle)+'»':'')+'، فيديو '+((e.index||0)+1)+'، ':''}${fmt(e.t)} من ${fmt(e.dur)}</span><i style="width:${pct}%"></i></button><button class="del" aria-label="احذف من السجل">×</button></li>`}).join('')
+    :'<p class="mut">لسه مفيش حاجة. الصق أول رابط.</p>';
+}
+
+function apiReady(cb){
+  if(window.YT&&YT.Player) return cb();
+  window.onYouTubeIframeAPIReady=cb;
+  if(!$('#yta')){const s=document.createElement('script');s.id='yta';s.src='https://www.youtube.com/iframe_api';
+    s.onerror=()=>{$('#msg').textContent='تعذر تحميل المشغل. تأكد من الإنترنت وجرب تاني.'};document.head.appendChild(s)}
+}
+
+function play(p){
+  const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
+  cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle};
+  show('view');
+  $('#plist').innerHTML='';$('#cover').classList.add('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
+  const same=!p.list||p.pos==null||p.pos===old.index;
+  const resumable=same&&old.t&&old.dur&&old.t<old.dur*.95;
+  const start=p.t||(resumable?old.t:0);
+  const idx=p.list?(p.pos!=null?p.pos:(p.index?p.index-1:(old.index||0))):0;
+  apiReady(()=>{
+    if(player){try{player.destroy()}catch(e){}}
+    $('#stage').innerHTML='<div id="yt"></div>';
+    player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{rel:0,playsinline:1,modestbranding:1,iv_load_policy:3,origin:location.origin},events:{
+      onReady:()=>{p.list?player.cuePlaylist({listType:'playlist',list:p.list,index:idx,startSeconds:start}):player.loadVideoById({videoId:p.v,startSeconds:start});if(p.list)watchList()},
+      onStateChange:onState,
+      onError:e=>{$('#msg').textContent=[101,150,153].includes(e.data)?'صاحب الفيديو منع تشغيله خارج يوتيوب.':'الرابط مش شغال أو الفيديو مش متاح.'}
+    }});
+  });
+}
+
+function onState(e){
+  clearInterval(tick);
+  if(e.data===1||e.data===5)markCur();
+  if(e.data===1){
+    const d=player.getVideoData();if(d&&d.title)$('#ttl').textContent=d.title;
+    tick=setInterval(()=>save(false),5000);
+  }
+  if(e.data===2) save(false);
+  if(e.data===0){
+    save(true);
+    let last=true;
+    try{if(cur.list){const l=player.getPlaylist()||[];last=player.getPlaylistIndex()>=l.length-1}}catch(_){}
+    if(last)$('#cover').classList.remove('hide');
+  }
+}
+
+function save(done){
+  if(!player||!cur||!player.getCurrentTime) return;
+  try{
+    const d=player.getVideoData()||{},e=hist[cur.key]=hist[cur.key]||{};
+    Object.assign(e,{ptitle:cur.ptitle,list:cur.list,v:d.video_id||cur.v,t:done?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
+    if(cur.list)e.index=Math.max(0,player.getPlaylistIndex());
+    persist();
+  }catch(_){}
+}
+
+function show(id){['home','view'].forEach(x=>$('#'+x).classList.toggle('hide',x!==id))}
+function stop(){
+  clearInterval(tick);save(false);
+  if(player){try{player.destroy()}catch(e){}player=null}
+  cur=null;clearInterval(listTimer);$('#plist').innerHTML='';$('#stage').innerHTML='';
+}
+function home(){stop();show('home');render()}
+const back=()=>home();
+
+function submit(text){
+  const p=parse(text);
+  if(!p){$('#err').textContent='ده مش رابط يوتيوب. انسخ الرابط كامل وجرب تاني.';return}
+  $('#err').textContent='';$('#u').value='';play(p);
+}
+
+$('#f').addEventListener('submit',e=>{e.preventDefault();submit($('#u').value)});
+$('#paste').addEventListener('click',async()=>{
+  try{const t=await navigator.clipboard.readText();$('#u').value=t;submit(t)}
+  catch(e){$('#err').textContent='المتصفح منع القراءة من الحافظة. الصق الرابط يدويًا.'}
+});
+$('#hist').addEventListener('click',e=>{
+  const li=e.target.closest('li');if(!li)return;const k=li.dataset.k,x=hist[k];
+  if(e.target.closest('.del')){delete hist[k];persist();render()}
+  else if(x)play({v:x.v,list:x.list,t:0,ptitle:x.ptitle});
+});
+$('#back').addEventListener('click',back);$('#back2').addEventListener('click',back);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save(false)});
+addEventListener('pagehide',()=>save(false));
+
+let titles={};try{titles=JSON.parse(localStorage.getItem('calm-titles'))||{}}catch(e){}
+function watchList(){
+  clearInterval(listTimer);let n=0;
+  listTimer=setInterval(()=>{
+    let ids=null;try{ids=player.getPlaylist()}catch(e){}
+    if(ids&&ids.length){clearInterval(listTimer);renderList(ids)}else if(++n>40)clearInterval(listTimer);
+  },500);
+}
+function renderList(ids){
+  $('#plist').innerHTML=ids.map((id,i)=>`<li><button class="pi" data-i="${i}"><span>${i+1}</span><span class="t" data-id="${esc(id)}" style="white-space:normal">${esc(titles[id]||'فيديو '+(i+1))}</span></button></li>`).join('');
+  markCur();fetchTitles(ids);
+}
+function markCur(){
+  let i=-1;try{i=player.getPlaylistIndex()}catch(e){}
+  document.querySelectorAll('.pi').forEach(b=>b.classList.toggle('now',+b.dataset.i===i));
+  const n=document.querySelector('.pi.now');if(n)n.scrollIntoView({block:'nearest'});
+}
+async function fetchTitles(ids){
+  const todo=ids.filter(id=>!titles[id]);let k=0;
+  const worker=async()=>{
+    while(k<todo.length){
+      const id=todo[k++];
+      try{
+        const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id));
+        if(!r.ok)continue;
+        const j=await r.json();titles[id]=j.title;
+        const el=document.querySelector('.t[data-id="'+id+'"]');if(el)el.textContent=j.title;
+      }catch(e){}
+    }
+  };
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  try{localStorage.setItem('calm-titles',JSON.stringify(titles))}catch(e){}
+}
+$('#plist').addEventListener('click',e=>{const b=e.target.closest('.pi');if(b&&player)player.playVideoAt(+b.dataset.i)});
+
+render();
+const sp=new URLSearchParams(location.search);
+const shared=[sp.get('url'),sp.get('text')].filter(Boolean).join(' ');
+if(shared){history.replaceState(null,'',location.pathname);submit(shared)}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
