@@ -60,6 +60,11 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
 .hi{display:flex;gap:12px;align-items:center;min-width:0;padding:12px 0}
 .hi .tx{min-width:0;flex:1}
 .hi .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.dl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 18px}
+#set{margin-top:34px}#set summary{cursor:pointer;color:var(--mut)}#set input{margin:8px 0}
+.th.sm{flex-basis:96px}
+.pi{align-items:center}
+#edit li{gap:10px;align-items:center}
 </style>
 </head>
 <body>
@@ -70,7 +75,14 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
     <input id="u" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://youtube.com/…">
     <p id="err" role="alert"></p>
     <div class="row"><button class="go" type="submit">شغّل</button><button class="ghost" type="button" id="paste">لصق</button></div>
-  </form></div>
+  </form>
+  <details id="set"><summary>إعدادات التحميل (اختياري)</summary>
+    <p class="mut">لتفعيل زرّي MP3 وMP4 أدخل عنوان سيرفر Cobalt (مفتوح المصدر) تستضيفه بنفسك. العنوان لازم يبدأ بـ https://</p>
+    <input id="dlurl" type="text" placeholder="https://your-server.example.com/" autocomplete="off" spellcheck="false">
+    <input id="dlkey" type="password" placeholder="مفتاح API (لو السيرفر يطلبه)" autocomplete="off">
+    <div class="row"><button class="go" id="dlsave" type="button">احفظ</button><button class="ghost" id="dlclear" type="button">امسح</button></div>
+    <p id="dlmsg" class="mut"></p>
+  </details></div>
   <div id="tab-hist" class="hide"><ul id="hist"></ul></div>
   <div id="tab-saved" class="hide"><ul id="saved"></ul><p id="smsg" class="mut"></p><div id="edit" class="hide"></div></div>
 </main></section>
@@ -80,6 +92,7 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
   <div id="bar"><button class="ghost" id="back">رجوع</button><span id="ttl"></span></div>
   <div id="ask" class="ask hide"></div>
   <div id="stage"></div>
+  <div class="dl"><button class="ghost" data-f="mp3">تحميل MP3</button><button class="ghost" data-f="mp4">تحميل MP4</button><span id="dlst" class="mut"></span></div>
   <div style="max-width:720px;margin:0 auto;padding:0 18px"><ul id="plist"></ul></div>
   <div id="cover" class="hide"><span>انتهى</span><button class="ghost" id="back2">رجوع</button></div>
   <p id="msg"></p>
@@ -110,6 +123,8 @@ function parse(text){
   return {v:v&&v.slice(0,11),list,index:parseInt(u.searchParams.get('index'))||0,t:parseInt(u.searchParams.get('t'))||0};
 }
 
+function th(id,c){return `<span class="th ${c||''}"><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span>`}
+
 function render(){
   const ids=Object.keys(hist).sort((a,b)=>hist[b].updated-hist[a].updated);
   $('#hist').innerHTML=ids.length?ids.map(k=>{const e=hist[k],pct=e.dur?Math.min(100,e.t/e.dur*100|0):0;
@@ -129,7 +144,7 @@ function play(p){
   const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
   cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle,ask:p.ask};
   show('view');
-  $('#plist').innerHTML='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
+  $('#plist').innerHTML='';$('#dlst').textContent='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
   const same=(!p.list||p.pos==null||p.pos===old.index)&&(!p.ids||p.ids.indexOf(old.v)>=0);
   const resumable=same&&old.t&&old.dur&&old.t<old.dur*.95;
   const start=p.t||(resumable?old.t:0);
@@ -215,7 +230,7 @@ function watchList(){
   },500);
 }
 function renderList(ids){
-  $('#plist').innerHTML=ids.map((id,i)=>`<li><button class="pi" data-i="${i}"><span>${i+1}</span><span class="t" data-id="${esc(id)}" style="white-space:normal">${esc(titles[id]||'فيديو '+(i+1))}</span></button></li>`).join('');
+  $('#plist').innerHTML=ids.map((id,i)=>`<li><button class="pi" data-i="${i}"><span>${i+1}</span>${th(id,'sm')}<span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;min-width:0">${esc(titles[id]||'فيديو '+(i+1))}</span></button></li>`).join('');
   markCur();fetchTitles(ids);
 }
 function markCur(){
@@ -270,7 +285,7 @@ function showAsk(ids){
 
 function renderSaved(){
   const ks=Object.keys(saved).sort((a,b)=>saved[b].created-saved[a].created);
-  $('#saved').innerHTML=ks.length?ks.map(k=>`<li data-k="${esc(k)}"><button class="item"><span class="t">${esc(saved[k].name)}</span><span class="m">${saved[k].ids.length} فيديو</span></button><button class="del" data-a="upd" style="font-size:15px">تحديث</button><button class="del" data-a="edit" style="font-size:15px">ترتيب</button><button class="del" data-a="rm" aria-label="احذف القائمة">×</button></li>`).join('')
+  $('#saved').innerHTML=ks.length?ks.map(k=>`<li data-k="${esc(k)}"><button class="item hi">${saved[k].ids.length?th(saved[k].ids[0]):''}<span class="tx"><span class="t">${esc(saved[k].name)}</span><span class="m">${saved[k].ids.length} فيديو</span></span></button><button class="del" data-a="upd" style="font-size:15px">تحديث</button><button class="del" data-a="edit" style="font-size:15px">ترتيب</button><button class="del" data-a="rm" aria-label="احذف القائمة">×</button></li>`).join('')
     :'<p class="mut">لسه ما حفظتش أي قائمة. لما تضيف قائمة تشغيل هيسألك لو عايز تحفظها.</p>';
 }
 $('#saved').addEventListener('click',e=>{
@@ -313,7 +328,7 @@ function openEdit(k){
   editKey=k;const x=saved[k],el=$('#edit');
   $('#saved').classList.add('hide');el.classList.remove('hide');
   el.innerHTML='<div class="row" style="align-items:center;margin-bottom:8px"><button class="ghost" data-a="done">تم</button><input id="ename" value="'+esc(x.name)+'" aria-label="اسم القائمة" style="flex:1;direction:rtl;text-align:start;padding:10px"></div><ul>'
-    +x.ids.map((id,i)=>`<li><span class="mut" style="min-width:2.2em;align-self:center">${i+1}</span><span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;align-self:center;padding:10px 0">${esc(titles[id]||'فيديو '+(i+1))}</span><span class="mv"><button data-m="-1" data-i="${i}" aria-label="لأعلى" ${i?'':'disabled'}>▲</button><button data-m="1" data-i="${i}" aria-label="لأسفل" ${i<x.ids.length-1?'':'disabled'}>▼</button></span><button class="del" data-d="${i}" aria-label="احذف من القائمة" style="margin-inline-start:10px">×</button></li>`).join('')+'</ul>';
+    +x.ids.map((id,i)=>`<li><span class="mut" style="min-width:2.2em;align-self:center">${i+1}</span>${th(id,'sm')}<span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;min-width:0;align-self:center;padding:10px 0">${esc(titles[id]||'فيديو '+(i+1))}</span><span class="mv"><button data-m="-1" data-i="${i}" aria-label="لأعلى" ${i?'':'disabled'}>▲</button><button data-m="1" data-i="${i}" aria-label="لأسفل" ${i<x.ids.length-1?'':'disabled'}>▼</button></span><button class="del" data-d="${i}" aria-label="احذف من القائمة" style="margin-inline-start:10px">×</button></li>`).join('')+'</ul>';
   $('#smsg').textContent='';fetchTitles(x.ids);
 }
 $('#edit').addEventListener('change',e=>{if(e.target.id==='ename'&&editKey){const v=e.target.value.trim();if(v){saved[editKey].name=v;persistSaved()}}});
@@ -328,6 +343,37 @@ $('#edit').addEventListener('click',e=>{
   const i=+b.dataset.i,j=i+(+b.dataset.m),ids=saved[editKey].ids;
   if(j<0||j>=ids.length)return;
   [ids[i],ids[j]]=[ids[j],ids[i]];persistSaved();openEdit(editKey);
+});
+
+const DK='calm-dl';let dl={};
+try{dl=JSON.parse(localStorage.getItem(DK))||{}}catch(e){}
+$('#dlurl').value=dl.url||'';$('#dlkey').value=dl.key||'';
+$('#dlsave').onclick=()=>{
+  const u=$('#dlurl').value.trim();
+  if(u&&!/^https:\/\/|^http:\/\/localhost/.test(u)){$('#dlmsg').textContent='العنوان لازم يبدأ بـ https://';return}
+  dl={url:u,key:$('#dlkey').value.trim()};
+  try{localStorage.setItem(DK,JSON.stringify(dl))}catch(e){}
+  $('#dlmsg').textContent='تم الحفظ.';
+};
+$('#dlclear').onclick=()=>{dl={};try{localStorage.removeItem(DK)}catch(e){}$('#dlurl').value='';$('#dlkey').value='';$('#dlmsg').textContent='تم المسح.'};
+document.querySelector('.dl').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const st=$('#dlst');
+  if(!dl.url){st.textContent='أضف عنوان سيرفر التحميل من «إضافة رابط» ثم «إعدادات التحميل».';return}
+  let id=null;try{id=player.getVideoData().video_id}catch(_){}
+  id=id||(cur&&cur.v);
+  if(!id){st.textContent='شغّل الفيديو أولًا.';return}
+  const audio=b.dataset.f==='mp3';
+  st.textContent='جارٍ التحضير…';
+  try{
+    const r=await fetch(dl.url,{method:'POST',headers:Object.assign({'Accept':'application/json','Content-Type':'application/json'},dl.key?{Authorization:'Api-Key '+dl.key}:{}),
+      body:JSON.stringify({url:'https://www.youtube.com/watch?v='+id,downloadMode:audio?'audio':'auto',audioFormat:'mp3',videoQuality:'720'})});
+    const j=await r.json();
+    if(j.status==='tunnel'||j.status==='redirect'){
+      const a=document.createElement('a');a.href=j.url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+      st.textContent='بدأ التحميل.';
+    }else st.textContent='رفض السيرفر الطلب'+(j.error&&j.error.code?' ('+j.error.code+')':'')+'.';
+  }catch(err){st.textContent='تعذر الاتصال بالسيرفر. تأكد من العنوان، ومن أنه يسمح بالطلبات من موقعك (CORS).'}
 });
 
 render();
