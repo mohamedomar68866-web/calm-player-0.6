@@ -65,11 +65,16 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
 .th.sm{flex-basis:96px}
 .pi{align-items:center}
 #edit li{gap:10px;align-items:center}
+.tabs button{font-size:14px}
+.stabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:14px 0}
+.stabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:10px 4px;cursor:pointer;color:var(--mut)}
+.stabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc);font-weight:600}
+#kset{margin-top:30px}#kset summary{cursor:pointer;color:var(--mut)}#kset input{margin:8px 0}
 </style>
 </head>
 <body>
 <section id="home"><main>
-  <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button></nav>
+  <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button><button role="tab" data-t="chan" aria-selected="false">قنوات محفوظة</button></nav>
   <div id="tab-main"><form id="f">
     <label for="u">الصق رابط فيديو أو قائمة</label>
     <input id="u" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://youtube.com/…">
@@ -85,6 +90,26 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
   </details></div>
   <div id="tab-hist" class="hide"><ul id="hist"></ul></div>
   <div id="tab-saved" class="hide"><ul id="saved"></ul><p id="smsg" class="mut"></p><div id="edit" class="hide"></div></div>
+  <div id="tab-chan" class="hide">
+    <div id="cl">
+      <form id="cf" style="flex-direction:row;margin-top:0"><input id="cu" type="text" placeholder="رابط القناة أو @الاسم" autocomplete="off" spellcheck="false"><button class="go" style="flex:0 0 auto;padding:0 22px">أضف</button></form>
+      <p id="cmsg" class="mut"></p>
+      <ul id="clist"></ul>
+      <details id="kset"><summary>مفتاح YouTube Data API</summary>
+        <p class="mut">المفتاح محفوظ على جهازك فقط. يُنصح بتقييده بنطاق موقعك.</p>
+        <input id="kinp" type="password" placeholder="API key" autocomplete="off">
+        <div class="row"><button class="go" id="ksave" type="button">احفظ</button></div>
+        <p id="kmsg" class="mut"></p>
+      </details>
+    </div>
+    <div id="cv" class="hide">
+      <div class="row" style="align-items:center"><button class="ghost" id="cback">رجوع</button><strong id="ctitle" style="flex:1"></strong></div>
+      <nav class="stabs" id="csub"><button data-s="v" aria-selected="true">فيديوهات</button><button data-s="p" aria-selected="false">قوائم تشغيل</button></nav>
+      <ul id="cgrid"></ul>
+      <button class="ghost hide" id="cmore" style="margin-top:14px">المزيد</button>
+      <p id="cmsg2" class="mut"></p>
+    </div>
+  </div>
 </main></section>
 
 
@@ -262,7 +287,7 @@ const persistSaved=()=>{try{localStorage.setItem(SK,JSON.stringify(saved))}catch
 
 function tab(t){
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
-  ['main','hist','saved'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==t));
+  ['main','hist','saved','chan'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==t));
   if(t==='saved')closeEdit();
 }
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)});
@@ -375,6 +400,98 @@ document.querySelector('.dl').addEventListener('click',async e=>{
     }else st.textContent='رفض السيرفر الطلب'+(j.error&&j.error.code?' ('+j.error.code+')':'')+'.';
   }catch(err){st.textContent='تعذر الاتصال بالسيرفر. تأكد من العنوان، ومن أنه يسمح بالطلبات من موقعك (CORS).'}
 });
+
+const CK='calm-chan-v1',KK='calm-key';
+let chans={},ck='',cc=null;
+try{chans=JSON.parse(localStorage.getItem(CK))||{}}catch(e){}
+try{ck=localStorage.getItem(KK)||''}catch(e){}
+const saveChans=()=>{try{localStorage.setItem(CK,JSON.stringify(chans))}catch(e){}};
+const keyErr=e=>({nokey:'أضف مفتاح API من الأسفل أولًا.',keyInvalid:'المفتاح غير صحيح أو مقيّد بنطاق آخر.',quotaExceeded:'انتهت الحصة اليومية للمفتاح.',accessNotConfigured:'فعّل YouTube Data API v3 للمشروع.',forbidden:'رفض يوتيوب الطلب.'}[e.message]||'تعذر التحميل. تأكد من الاتصال والمفتاح.');
+async function api(path,params){
+  if(!ck)throw new Error('nokey');
+  const u=new URL('https://www.googleapis.com/youtube/v3/'+path);
+  Object.entries({...params,key:ck}).forEach(([a,b])=>u.searchParams.set(a,b));
+  const r=await fetch(u),j=await r.json();
+  if(!r.ok)throw new Error((j.error&&j.error.errors&&j.error.errors[0].reason)||'error');
+  return j;
+}
+function dur(s){const m=s.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/)||[];return fmt((+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0))}
+function chanQuery(t){
+  t=t.trim();let m;
+  if(m=t.match(/youtube\.com\/channel\/(UC[\w-]{22})/)||t.match(/^(UC[\w-]{22})$/))return{id:m[1]};
+  if(m=t.match(/youtube\.com\/(@[^\/?#\s]+)/)||t.match(/^(@[^\/?#\s]+)$/))return{forHandle:decodeURIComponent(m[1])};
+  if(m=t.match(/youtube\.com\/user\/([^\/?#\s]+)/))return{forUsername:m[1]};
+  return null;
+}
+function renderChans(){
+  const ks=Object.keys(chans).sort((a,b)=>chans[b].added-chans[a].added);
+  $('#clist').innerHTML=ks.length?ks.map(k=>`<li data-k="${esc(k)}"><button class="item hi"><span class="th" style="flex-basis:64px;aspect-ratio:1;border-radius:50%"><img src="${esc(chans[k].img)}" alt="" loading="lazy"></span><span class="tx"><span class="t">${esc(chans[k].name)}</span></span></button><button class="del" aria-label="احذف القناة">×</button></li>`).join(''):'<p class="mut">لسه ما حفظتش أي قناة.</p>';
+}
+$('#cf').addEventListener('submit',async e=>{
+  e.preventDefault();const q=chanQuery($('#cu').value),m=$('#cmsg');
+  if(!q){m.textContent='الصق رابط قناة بصيغة @الاسم أو youtube.com/channel/UC…';return}
+  m.textContent='جارٍ البحث…';
+  try{
+    const j=await api('channels',{part:'snippet,contentDetails',...q}),c=j.items&&j.items[0];
+    if(!c){m.textContent='القناة غير موجودة.';return}
+    chans[c.id]={id:c.id,name:c.snippet.title,img:(c.snippet.thumbnails.default||{}).url||'',up:c.contentDetails.relatedPlaylists.uploads,added:Date.now()};
+    saveChans();$('#cu').value='';m.textContent='تم حفظ «'+c.snippet.title+'».';renderChans();
+  }catch(err){m.textContent=keyErr(err)}
+});
+$('#clist').addEventListener('click',e=>{
+  const li=e.target.closest('li');if(!li)return;const k=li.dataset.k;
+  if(e.target.closest('.del')){if(confirm('تحذف القناة من المحفوظات؟')){delete chans[k];saveChans();renderChans()}}
+  else openChan(k);
+});
+function openChan(k){
+  cc={k,mode:'v',next:null,n:0};
+  $('#cl').classList.add('hide');$('#cv').classList.remove('hide');$('#ctitle').textContent=chans[k].name;csub('v');
+}
+function csub(mode){
+  cc.mode=mode;cc.next=null;cc.n++;
+  document.querySelectorAll('#csub button').forEach(b=>b.setAttribute('aria-selected',b.dataset.s===mode));
+  $('#cgrid').innerHTML='';$('#cmore').classList.add('hide');moreChan();
+}
+async function moreChan(){
+  const m=$('#cmsg2'),c=chans[cc.k],mode=cc.mode,my=cc.n,tok=cc;m.textContent='جارٍ التحميل…';
+  try{
+    let html='',next=null;
+    if(mode==='v'){
+      const j=await api('playlistItems',{part:'snippet,contentDetails',playlistId:c.up,maxResults:30,...(cc.next?{pageToken:cc.next}:{})});
+      const ids=j.items.map(i=>i.contentDetails.videoId),d={};
+      if(ids.length){const v=await api('videos',{part:'contentDetails',id:ids.join(',')});v.items.forEach(x=>d[x.id]=x.contentDetails.duration)}
+      html=j.items.filter(i=>!/^(Private|Deleted) video$/.test(i.snippet.title)).map(i=>{const id=i.contentDetails.videoId;
+        return `<li data-v="${esc(id)}"><button class="item hi">${th(id)}<span class="tx"><span class="t">${esc(i.snippet.title)}</span><span class="m">${esc((i.contentDetails.videoPublishedAt||'').slice(0,10))}${d[id]?' · '+dur(d[id]):''}</span></span></button></li>`}).join('');
+      next=j.nextPageToken||null;
+    }else{
+      const j=await api('playlists',{part:'snippet,contentDetails',channelId:c.id,maxResults:30,...(cc.next?{pageToken:cc.next}:{})});
+      html=j.items.map(i=>{const t=i.snippet.thumbnails||{},u=(t.medium||t.default||{}).url||'';
+        return `<li data-l="${esc(i.id)}"><button class="item hi"><span class="th"><img src="${esc(u)}" alt="" loading="lazy"></span><span class="tx"><span class="t">${esc(i.snippet.title)}</span><span class="m">${i.contentDetails.itemCount} فيديو</span></span></button></li>`}).join('');
+      next=j.nextPageToken||null;
+    }
+    if(cc!==tok||cc.n!==my)return;
+    cc.next=next;$('#cgrid').insertAdjacentHTML('beforeend',html);
+    $('#cmore').classList.toggle('hide',!next);
+    m.textContent=$('#cgrid').children.length?'':'لا يوجد محتوى.';
+  }catch(err){if(cc===tok&&cc.n===my)m.textContent=keyErr(err)}
+}
+$('#cgrid').addEventListener('click',e=>{
+  const li=e.target.closest('li');if(!li)return;
+  if(li.dataset.v)play({v:li.dataset.v});
+  else if(li.dataset.l){const l=li.dataset.l,sv=saved[l]&&saved[l].ids.length?saved[l]:null;play(sv?{list:l,ids:sv.ids,ptitle:sv.name}:{list:l,ask:true})}
+});
+$('#csub').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&cc)csub(b.dataset.s)});
+$('#cmore').onclick=()=>{if(cc)moreChan()};
+$('#cback').onclick=()=>{cc=null;$('#cv').classList.add('hide');$('#cl').classList.remove('hide')};
+$('#kinp').value=ck;
+$('#ksave').onclick=async()=>{
+  ck=$('#kinp').value.trim();try{localStorage.setItem(KK,ck)}catch(e){}
+  const m=$('#kmsg');if(!ck){m.textContent='تم مسح المفتاح.';return}
+  m.textContent='جارٍ التحقق…';
+  try{await api('videos',{part:'id',id:'M7lc1UVf-VE'});m.textContent='المفتاح يعمل.'}catch(e){m.textContent=keyErr(e)}
+};
+if(!ck){$('#kset').open=true;$('#cmsg').textContent='أول خطوة: الصق مفتاح API من الأسفل.'}
+renderChans();
 
 render();
 const sp=new URLSearchParams(location.search);
