@@ -47,29 +47,45 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
 .pi span:first-child{color:var(--mut);min-width:2.2em}
 #pcont{width:100%;margin:10px 0 6px}
 .pi.now .t{color:var(--acc)}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:22px}
+.tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:12px 4px;cursor:pointer;color:var(--mut)}
+.tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc);font-weight:600}
+.ask{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.ask span{flex:1 1 100%}
+.ask input{flex:1;direction:rtl;text-align:start;padding:10px}
+.mv{display:flex;gap:4px;align-self:center}.mv button{background:none;border:1px solid var(--line);border-radius:4px;padding:2px 10px;cursor:pointer}
+.th{position:relative;flex:0 0 128px;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th i{position:absolute;inset-inline-start:0;bottom:0;height:4px;background:var(--acc)}
+.hi{display:flex;gap:12px;align-items:center;min-width:0;padding:12px 0}
+.hi .tx{min-width:0;flex:1}
+.hi .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 </style>
 </head>
 <body>
 <section id="home"><main>
-  <form id="f">
+  <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button></nav>
+  <div id="tab-main"><form id="f">
     <label for="u">الصق رابط فيديو أو قائمة</label>
     <input id="u" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://youtube.com/…">
     <p id="err" role="alert"></p>
     <div class="row"><button class="go" type="submit">شغّل</button><button class="ghost" type="button" id="paste">لصق</button></div>
-  </form>
-  <h2>كمّل من حيث وقفت</h2>
-  <ul id="hist"></ul>
+  </form></div>
+  <div id="tab-hist" class="hide"><ul id="hist"></ul></div>
+  <div id="tab-saved" class="hide"><ul id="saved"></ul><p id="smsg" class="mut"></p><div id="edit" class="hide"></div></div>
 </main></section>
 
 
 <section id="view" class="hide">
   <div id="bar"><button class="ghost" id="back">رجوع</button><span id="ttl"></span></div>
+  <div id="ask" class="ask hide"></div>
   <div id="stage"></div>
   <div style="max-width:720px;margin:0 auto;padding:0 18px"><ul id="plist"></ul></div>
   <div id="cover" class="hide"><span>انتهى</span><button class="ghost" id="back2">رجوع</button></div>
   <p id="msg"></p>
 </section>
 
+<div id="tmpwrap" aria-hidden="true" style="position:fixed;left:-9999px;top:0;width:200px;height:200px;overflow:hidden"></div>
 <script>
 const $=s=>document.querySelector(s), KEY='calm-player-history-v1';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -97,8 +113,9 @@ function parse(text){
 function render(){
   const ids=Object.keys(hist).sort((a,b)=>hist[b].updated-hist[a].updated);
   $('#hist').innerHTML=ids.length?ids.map(k=>{const e=hist[k],pct=e.dur?Math.min(100,e.t/e.dur*100|0):0;
-    return `<li data-k="${esc(k)}"><button class="item"><span class="t">${esc(e.title)}</span><span class="m">${e.list?'قائمة'+(e.ptitle?' «'+esc(e.ptitle)+'»':'')+'، فيديو '+((e.index||0)+1)+'، ':''}${fmt(e.t)} من ${fmt(e.dur)}</span><i style="width:${pct}%"></i></button><button class="del" aria-label="احذف من السجل">×</button></li>`}).join('')
-    :'<p class="mut">لسه مفيش حاجة. الصق أول رابط.</p>';
+    return `<li data-k="${esc(k)}"><button class="item hi"><span class="th"><img src="https://i.ytimg.com/vi/${esc(e.v)}/mqdefault.jpg" alt="" loading="lazy"><i style="width:${e.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(e.title)}</span>${e.list?`<span class="m">قائمة${e.ptitle?' «'+esc(e.ptitle)+'»':''}، فيديو ${(e.index||0)+1}</span>`:''}<span class="m">${e.done?'خلصت المشاهدة':'وقفت عند '+fmt(e.t)+' من '+fmt(e.dur)}</span></span></button><button class="del" aria-label="احذف من السجل">×</button></li>`}).join('')
+    :'<p class="mut">لسه مفيش حاجة في السجل.</p>';
+  renderSaved();
 }
 
 function apiReady(cb){
@@ -110,18 +127,21 @@ function apiReady(cb){
 
 function play(p){
   const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
-  cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle};
+  cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle,ask:p.ask};
   show('view');
-  $('#plist').innerHTML='';$('#cover').classList.add('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
-  const same=!p.list||p.pos==null||p.pos===old.index;
+  $('#plist').innerHTML='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
+  const same=(!p.list||p.pos==null||p.pos===old.index)&&(!p.ids||p.ids.indexOf(old.v)>=0);
   const resumable=same&&old.t&&old.dur&&old.t<old.dur*.95;
   const start=p.t||(resumable?old.t:0);
-  const idx=p.list?(p.pos!=null?p.pos:(p.index?p.index-1:(old.index||0))):0;
+  const idx=p.ids?Math.max(0,p.ids.indexOf(old.v)):p.list?(p.pos!=null?p.pos:(p.index?p.index-1:(old.index||0))):0;
   apiReady(()=>{
     if(player){try{player.destroy()}catch(e){}}
     $('#stage').innerHTML='<div id="yt"></div>';
     player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{rel:0,playsinline:1,modestbranding:1,iv_load_policy:3,origin:location.origin},events:{
-      onReady:()=>{p.list?player.cuePlaylist({listType:'playlist',list:p.list,index:idx,startSeconds:start}):player.loadVideoById({videoId:p.v,startSeconds:start});if(p.list)watchList()},
+      onReady:()=>{
+        if(p.ids){player.cuePlaylist({playlist:p.ids,index:idx,startSeconds:start});renderList(p.ids)}
+        else if(p.list){player.cuePlaylist({listType:'playlist',list:p.list,index:idx,startSeconds:start});watchList()}
+        else player.loadVideoById({videoId:p.v,startSeconds:start})},
       onStateChange:onState,
       onError:e=>{$('#msg').textContent=[101,150,153].includes(e.data)?'صاحب الفيديو منع تشغيله خارج يوتيوب.':'الرابط مش شغال أو الفيديو مش متاح.'}
     }});
@@ -147,8 +167,9 @@ function onState(e){
 function save(done){
   if(!player||!cur||!player.getCurrentTime) return;
   try{
+    if(player.getPlayerState()===0)done=true;
     const d=player.getVideoData()||{},e=hist[cur.key]=hist[cur.key]||{};
-    Object.assign(e,{ptitle:cur.ptitle,list:cur.list,v:d.video_id||cur.v,t:done?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
+    Object.assign(e,{done:!!done,ptitle:cur.ptitle,list:cur.list,v:d.video_id||cur.v,t:done?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
     if(cur.list)e.index=Math.max(0,player.getPlaylistIndex());
     persist();
   }catch(_){}
@@ -158,7 +179,7 @@ function show(id){['home','view'].forEach(x=>$('#'+x).classList.toggle('hide',x!
 function stop(){
   clearInterval(tick);save(false);
   if(player){try{player.destroy()}catch(e){}player=null}
-  cur=null;clearInterval(listTimer);$('#plist').innerHTML='';$('#stage').innerHTML='';
+  cur=null;clearInterval(listTimer);$('#ask').classList.add('hide');$('#plist').innerHTML='';$('#stage').innerHTML='';
 }
 function home(){stop();show('home');render()}
 const back=()=>home();
@@ -166,7 +187,9 @@ const back=()=>home();
 function submit(text){
   const p=parse(text);
   if(!p){$('#err').textContent='ده مش رابط يوتيوب. انسخ الرابط كامل وجرب تاني.';return}
-  $('#err').textContent='';$('#u').value='';play(p);
+  $('#err').textContent='';$('#u').value='';
+  const sv=p.list&&saved[p.list]&&saved[p.list].ids.length?saved[p.list]:null;
+  play(sv?{list:p.list,ids:sv.ids,ptitle:sv.name}:{...p,ask:!!p.list});
 }
 
 $('#f').addEventListener('submit',e=>{e.preventDefault();submit($('#u').value)});
@@ -188,7 +211,7 @@ function watchList(){
   clearInterval(listTimer);let n=0;
   listTimer=setInterval(()=>{
     let ids=null;try{ids=player.getPlaylist()}catch(e){}
-    if(ids&&ids.length){clearInterval(listTimer);renderList(ids)}else if(++n>40)clearInterval(listTimer);
+    if(ids&&ids.length){clearInterval(listTimer);renderList(ids);if(cur&&cur.ask&&!saved[cur.list])showAsk(ids)}else if(++n>40)clearInterval(listTimer);
   },500);
 }
 function renderList(ids){
@@ -217,6 +240,95 @@ async function fetchTitles(ids){
   try{localStorage.setItem('calm-titles',JSON.stringify(titles))}catch(e){}
 }
 $('#plist').addEventListener('click',e=>{const b=e.target.closest('.pi');if(b&&player)player.playVideoAt(+b.dataset.i)});
+
+const SK='calm-saved-v1';let saved={},editKey=null;
+try{saved=JSON.parse(localStorage.getItem(SK))||{}}catch(e){}
+const persistSaved=()=>{try{localStorage.setItem(SK,JSON.stringify(saved))}catch(e){}};
+
+function tab(t){
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+  ['main','hist','saved'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==t));
+  if(t==='saved')closeEdit();
+}
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)});
+
+function showAsk(ids){
+  const a=$('#ask');a.classList.remove('hide');
+  a.innerHTML='<span>هل ترغب في حفظ هذه القائمة؟</span><button class="go" data-a="y" style="flex:0 0 auto;padding:10px 22px">نعم</button><button class="ghost" data-a="n" style="padding:10px 22px">لا</button>';
+  a.onclick=e=>{
+    const b=e.target.closest('button');if(!b||!cur)return;
+    if(b.dataset.a==='n'){cur.ask=false;a.classList.add('hide')}
+    else if(b.dataset.a==='y'){
+      a.innerHTML='<span>اسم القائمة:</span><input id="sname" value="'+esc(titles[ids[0]]||'قائمة جديدة')+'"><button class="go" data-a="s" style="flex:0 0 auto;padding:10px 22px">حفظ</button>';
+    }else if(b.dataset.a==='s'){
+      const name=$('#sname').value.trim()||'قائمة محفوظة';
+      saved[cur.list]={name,ids:ids.slice(),created:Date.now()};persistSaved();
+      cur.ptitle=name;cur.ask=false;a.classList.add('hide');renderSaved();
+    }
+  };
+}
+
+function renderSaved(){
+  const ks=Object.keys(saved).sort((a,b)=>saved[b].created-saved[a].created);
+  $('#saved').innerHTML=ks.length?ks.map(k=>`<li data-k="${esc(k)}"><button class="item"><span class="t">${esc(saved[k].name)}</span><span class="m">${saved[k].ids.length} فيديو</span></button><button class="del" data-a="upd" style="font-size:15px">تحديث</button><button class="del" data-a="edit" style="font-size:15px">ترتيب</button><button class="del" data-a="rm" aria-label="احذف القائمة">×</button></li>`).join('')
+    :'<p class="mut">لسه ما حفظتش أي قائمة. لما تضيف قائمة تشغيل هيسألك لو عايز تحفظها.</p>';
+}
+$('#saved').addEventListener('click',e=>{
+  const li=e.target.closest('li');if(!li)return;
+  const k=li.dataset.k,x=saved[k];if(!x)return;
+  const a=e.target.closest('[data-a]');
+  if(!a){if(x.ids.length)play({list:k,ids:x.ids,ptitle:x.name})}
+  else if(a.dataset.a==='upd')updateSaved(k);
+  else if(a.dataset.a==='edit')openEdit(k);
+  else if(confirm('تحذف القائمة «'+x.name+'» من المحفوظات؟')){delete saved[k];persistSaved();renderSaved()}
+});
+
+let updating=false;
+function updateSaved(k){
+  if(updating)return;updating=true;
+  const x=saved[k],m=$('#smsg');m.textContent='جارٍ تحديث «'+x.name+'»…';
+  apiReady(()=>{
+    $('#tmpwrap').innerHTML='<div id="tmp"></div>';
+    let t=null,n=0,tp=null;
+    const fin=msg=>{clearInterval(t);try{tp.destroy()}catch(e){}$('#tmpwrap').innerHTML='';updating=false;m.textContent=msg};
+    tp=new YT.Player('tmp',{width:'200',height:'200',events:{
+      onReady:()=>{
+        tp.cuePlaylist({listType:'playlist',list:k});
+        t=setInterval(()=>{
+          let ids=null;try{ids=tp.getPlaylist()}catch(e){}
+          if(ids&&ids.length){
+            const have=new Set(x.ids),gone=new Set(x.removed||[]);
+            const add=ids.filter(id=>!have.has(id)&&!gone.has(id));
+            x.ids.push(...add);persistSaved();renderSaved();
+            fin(add.length?'أُضيف '+add.length+' فيديو جديد في آخر «'+x.name+'».':'القائمة محدّثة، لا توجد فيديوهات جديدة.');
+          }else if(++n>40)fin('تعذر التحديث. تأكد من الاتصال ومن أن القائمة ليست خاصة.');
+        },500);
+      },
+      onError:()=>fin('تعذر التحديث. القائمة غير متاحة.')
+    }});
+  });
+}
+function closeEdit(){editKey=null;$('#edit').classList.add('hide');$('#saved').classList.remove('hide')}
+function openEdit(k){
+  editKey=k;const x=saved[k],el=$('#edit');
+  $('#saved').classList.add('hide');el.classList.remove('hide');
+  el.innerHTML='<div class="row" style="align-items:center;margin-bottom:8px"><button class="ghost" data-a="done">تم</button><input id="ename" value="'+esc(x.name)+'" aria-label="اسم القائمة" style="flex:1;direction:rtl;text-align:start;padding:10px"></div><ul>'
+    +x.ids.map((id,i)=>`<li><span class="mut" style="min-width:2.2em;align-self:center">${i+1}</span><span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;align-self:center;padding:10px 0">${esc(titles[id]||'فيديو '+(i+1))}</span><span class="mv"><button data-m="-1" data-i="${i}" aria-label="لأعلى" ${i?'':'disabled'}>▲</button><button data-m="1" data-i="${i}" aria-label="لأسفل" ${i<x.ids.length-1?'':'disabled'}>▼</button></span><button class="del" data-d="${i}" aria-label="احذف من القائمة" style="margin-inline-start:10px">×</button></li>`).join('')+'</ul>';
+  $('#smsg').textContent='';fetchTitles(x.ids);
+}
+$('#edit').addEventListener('change',e=>{if(e.target.id==='ename'&&editKey){const v=e.target.value.trim();if(v){saved[editKey].name=v;persistSaved()}}});
+$('#edit').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||!editKey)return;
+  if(b.dataset.a==='done'){closeEdit();renderSaved();return}
+  if(b.dataset.d!=null){
+    const L=saved[editKey],i=+b.dataset.d;
+    if(confirm('تحذف هذا الفيديو من القائمة؟')){(L.removed=L.removed||[]).push(L.ids[i]);L.ids.splice(i,1);persistSaved();openEdit(editKey)}
+    return;
+  }
+  const i=+b.dataset.i,j=i+(+b.dataset.m),ids=saved[editKey].ids;
+  if(j<0||j>=ids.length)return;
+  [ids[i],ids[j]]=[ids[j],ids[i]];persistSaved();openEdit(editKey);
+});
 
 render();
 const sp=new URLSearchParams(location.search);
