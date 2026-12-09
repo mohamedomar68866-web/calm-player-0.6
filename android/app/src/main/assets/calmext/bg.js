@@ -1,0 +1,124 @@
+// Reads public channel pages from YouTube (no API key). Only answers Calm Player's own content script.
+browser.runtime.onMessage.addListener((msg) =>
+  handle(msg || {}).then((data) => ({ data }), (e) => ({ error: String((e && e.message) || e) })));
+
+async function getText(url) {
+  const r = await fetch(url, { credentials: 'include', headers: { 'Accept-Language': 'ar,en;q=0.8' } });
+  if (!r.ok) throw new Error('http ' + r.status);
+  return r.text();
+}
+
+function decode(s) {
+  return String(s || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/\\u0026/g, '&');
+}
+
+function initialData(html) {
+  const key = html.indexOf('ytInitialData');
+  if (key < 0) throw new Error('nodata');
+  const start = html.indexOf('{', key);
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') { depth--; if (depth === 0) return JSON.parse(html.slice(start, i + 1)); }
+  }
+  throw new Error('nodata');
+}
+
+function text(t) {
+  if (!t) return '';
+  if (typeof t === 'string') return t;
+  if (t.simpleText) return t.simpleText;
+  if (t.content) return t.content;
+  if (Array.isArray(t.runs)) return t.runs.map((r) => r.text || '').join('');
+  return '';
+}
+
+function firstImage(o, depth) {
+  if (!o || typeof o !== 'object' || (depth || 0) > 8) return '';
+  if (typeof o.url === 'string' && /ytimg|ggpht|googleusercontent/.test(o.url)) return o.url.startsWith('//') ? 'https:' + o.url : o.url;
+  for (const k in o) { const r = firstImage(o[k], (depth || 0) + 1); if (r) return r; }
+  return '';
+}
+
+function countText(o, depth) {
+  if (!o || typeof o !== 'object' || (depth || 0) > 10) return '';
+  for (const k in o) {
+    const v = o[k];
+    if (typeof v === 'string' && /\d/.test(v) && /(video|فيديو|مقطع)/i.test(v) && v.length < 40) return v;
+    const r = countText(v, (depth || 0) + 1); if (r) return r;
+  }
+  return '';
+}
+
+function channelUrl(input) {
+  const s = String(input || '').trim();
+  let m = s.match(/(?:youtube\.com\/channel\/|^)(UC[\w-]{22})/);
+  if (m) return 'https://www.youtube.com/channel/' + m[1];
+  m = s.match(/(@[^\/?#\s]+)/);
+  if (m) return 'https://www.youtube.com/' + m[1];
+  m = s.match(/youtube\.com\/(c|user)\/([^\/?#\s]+)/);
+  if (m) return 'https://www.youtube.com/' + m[1] + '/' + m[2];
+  return null;
+}
+
+async function handle({ op, args }) {
+  if (op === 'resolveChannel') {
+    const url = channelUrl(args.input);
+    if (!url) throw new Error('badlink');
+    const html = await getText(url);
+    const id = (html.match(/<meta itemprop="identifier" content="(UC[\w-]{22})"/) ||
+      html.match(/"externalId":"(UC[\w-]{22})"/) ||
+      html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/) ||
+      html.match(/"channelId":"(UC[\w-]{22})"/) || [])[1];
+    if (!id) throw new Error('notfound');
+    const name = decode((html.match(/<meta property="og:title" content="([^"]*)"/) || [])[1]);
+    const img = decode((html.match(/<meta property="og:image" content="([^"]*)"/) || [])[1]);
+    return { id, name, img };
+  }
+
+  if (op === 'channelPlaylists') {
+    if (!/^UC[\w-]{22}$/.test(args.id || '')) throw new Error('badid');
+    const data = initialData(await getText('https://www.youtube.com/channel/' + args.id + '/playlists'));
+    const out = [], seen = new Set();
+    const add = (id, title, thumb, count) => {
+      if (id && /^[\w-]{10,}$/.test(id) && !seen.has(id)) { seen.add(id); out.push({ id, title: title || '', thumb: thumb || '', count: count || '' }); }
+    };
+    (function walk(o, d) {
+      if (!o || typeof o !== 'object' || d > 40) return;
+      if (Array.isArray(o)) { o.forEach((x) => walk(x, d + 1)); return; }
+      const l = o.lockupViewModel;
+      if (l && /PLAYLIST|PODCAST/.test(l.contentType || '')) {
+        const md = l.metadata && l.metadata.lockupMetadataViewModel;
+        add(l.contentId, text(md && md.title), firstImage(l.contentImage), countText(l.contentImage));
+      } else if (typeof o.playlistId === 'string' && (o.title || o.shortBylineText) && !o.videoId) {
+        add(o.playlistId, text(o.title), firstImage(o.thumbnail || o.thumbnailRenderer), text(o.videoCountShortText) || text(o.videoCountText));
+      }
+      for (const k in o) walk(o[k], d + 1);
+    })(data, 0);
+    return out;
+  }
+
+  if (op === 'isShorts') {
+    // youtube.com/shorts/ID answers directly for a Short, and redirects to /watch for a normal video
+    const ids = (Array.isArray(args.ids) ? args.ids : []).filter((x) => /^[\w-]{11}$/.test(x)).slice(0, 50);
+    const found = [];
+    let k = 0;
+    const worker = async () => {
+      while (k < ids.length) {
+        const id = ids[k++];
+        try {
+          const r = await fetch('https://www.youtube.com/shorts/' + id, { method: 'HEAD', redirect: 'manual' });
+          if (r.status === 200 && r.type !== 'opaqueredirect') found.push(id);
+        } catch (e) {}
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+    return found;
+  }
+
+  throw new Error('unknown');
+}
