@@ -70,17 +70,28 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
 .stabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:10px 4px;cursor:pointer;color:var(--mut)}
 .stabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc);font-weight:600}
 #kset{margin-top:30px}#kset summary{cursor:pointer;color:var(--mut)}#kset input{margin:8px 0}
+#lstage{background:#000;position:relative}
+#lvid{display:block;width:100%;max-height:calc(100vh - 70px);background:#000}
+#lvid.aud{aspect-ratio:16/9;object-fit:contain}
+.bar2{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:6px 0}
+.bar2 i{display:block;height:100%;background:var(--acc);width:0}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 6px;margin-inline-end:6px}
+#acct{margin-top:34px}#acct summary{cursor:pointer;color:var(--mut)}
 </style>
 </head>
 <body>
 <section id="home"><main>
-  <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button><button role="tab" data-t="chan" aria-selected="false">قنوات محفوظة</button></nav>
+  <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button><button role="tab" data-t="chan" aria-selected="false">قنوات محفوظة</button><button role="tab" data-t="off" aria-selected="false">التنزيلات</button></nav>
   <div id="tab-main"><form id="f">
     <label for="u">الصق رابط فيديو أو قائمة</label>
     <input id="u" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://youtube.com/…">
     <p id="err" role="alert"></p>
     <div class="row"><button class="go" type="submit">شغّل</button><button class="ghost" type="button" id="paste">لصق</button></div>
   </form>
+  <details id="acct"><summary>حساب يوتيوب (لفيديوهات الأعضاء)</summary>
+    <p class="mut">سجّل دخول مرة واحدة بالحساب المشترك في العضوية، وارجع هنا. المشغل جوه التطبيق هيستخدم نفس الحساب. لو فتحت التطبيق متثبت على الموبايل، سجّل من كروم على نفس الموبايل.</p>
+    <div class="row"><a class="go" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2Fsignin_passive">سجّل دخول يوتيوب</a></div>
+  </details>
   <details id="set"><summary>إعدادات التحميل (اختياري)</summary>
     <p class="mut">لتفعيل زرّي MP3 وMP4 أدخل عنوان سيرفر Cobalt (مفتوح المصدر) تستضيفه بنفسك. العنوان لازم يبدأ بـ https://</p>
     <input id="dlurl" type="text" placeholder="https://your-server.example.com/" autocomplete="off" spellcheck="false">
@@ -110,7 +121,19 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
       <p id="cmsg2" class="mut"></p>
     </div>
   </div>
+  <div id="tab-off" class="hide">
+    <div class="row"><label class="go" for="addf" style="text-align:center;font-size:17px">إضافة ملف من الجهاز</label></div>
+    <input id="addf" type="file" accept="audio/*,video/*,.mp3,.mp4,.m4a,.webm" multiple class="hide">
+    <p id="omsg" class="mut"></p>
+    <ul id="olist"></ul>
+    <p id="ospace" class="mut" style="font-size:14px"></p>
+  </div>
 </main></section>
+
+<section id="local" class="hide">
+  <div style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="ghost" id="lback">رجوع</button><span id="lttl" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)"></span></div>
+  <div id="lstage"><video id="lvid" controls playsinline preload="metadata"></video></div>
+</section>
 
 
 <section id="view" class="hide">
@@ -118,6 +141,7 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
   <div id="ask" class="ask hide"></div>
   <div id="stage"></div>
   <div class="dl"><button class="ghost" data-f="mp3">تحميل MP3</button><button class="ghost" data-f="mp4">تحميل MP4</button><span id="dlst" class="mut"></span></div>
+  <div style="padding:0 18px"><div class="bar2 hide" id="dlbar"><i></i></div></div>
   <div style="max-width:720px;margin:0 auto;padding:0 18px"><ul id="plist"></ul></div>
   <div id="cover" class="hide"><span>انتهى</span><button class="ghost" id="back2">رجوع</button></div>
   <p id="msg"></p>
@@ -215,7 +239,7 @@ function save(done){
   }catch(_){}
 }
 
-function show(id){['home','view'].forEach(x=>$('#'+x).classList.toggle('hide',x!==id))}
+function show(id){['home','view','local'].forEach(x=>$('#'+x).classList.toggle('hide',x!==id))}
 function stop(){
   clearInterval(tick);save(false);
   if(player){try{player.destroy()}catch(e){}player=null}
@@ -287,8 +311,9 @@ const persistSaved=()=>{try{localStorage.setItem(SK,JSON.stringify(saved))}catch
 
 function tab(t){
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
-  ['main','hist','saved','chan'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==t));
+  ['main','hist','saved','chan','off'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==t));
   if(t==='saved')closeEdit();
+  if(t==='off')renderOff();
 }
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)});
 
@@ -381,38 +406,135 @@ $('#dlsave').onclick=()=>{
   $('#dlmsg').textContent='تم الحفظ.';
 };
 $('#dlclear').onclick=()=>{dl={};try{localStorage.removeItem(DK)}catch(e){}$('#dlurl').value='';$('#dlkey').value='';$('#dlmsg').textContent='تم المسح.'};
+let dlBusy=false;
 document.querySelector('.dl').addEventListener('click',async e=>{
-  const b=e.target.closest('button');if(!b)return;
-  const st=$('#dlst');
+  const b=e.target.closest('button');if(!b||dlBusy)return;
+  const st=$('#dlst'),bar=$('#dlbar');
   if(!dl.url){st.textContent='أضف عنوان سيرفر التحميل من «إضافة رابط» ثم «إعدادات التحميل».';return}
-  let id=null;try{id=player.getVideoData().video_id}catch(_){}
+  let id=null,title='';try{const d=player.getVideoData();id=d.video_id;title=d.title}catch(_){}
   id=id||(cur&&cur.v);
   if(!id){st.textContent='شغّل الفيديو أولًا.';return}
   const audio=b.dataset.f==='mp3';
-  st.textContent='جارٍ التحضير…';
+  dlBusy=true;st.textContent='جارٍ التحضير…';
+  let link=null;
   try{
     const r=await fetch(dl.url,{method:'POST',headers:Object.assign({'Accept':'application/json','Content-Type':'application/json'},dl.key?{Authorization:'Api-Key '+dl.key}:{}),
       body:JSON.stringify({url:'https://www.youtube.com/watch?v='+id,downloadMode:audio?'audio':'auto',audioFormat:'mp3',videoQuality:'720'})});
     const j=await r.json();
-    if(j.status==='tunnel'||j.status==='redirect'){
-      const a=document.createElement('a');a.href=j.url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
-      st.textContent='بدأ التحميل.';
-    }else st.textContent='رفض السيرفر الطلب'+(j.error&&j.error.code?' ('+j.error.code+')':'')+'.';
-  }catch(err){st.textContent='تعذر الاتصال بالسيرفر. تأكد من العنوان، ومن أنه يسمح بالطلبات من موقعك (CORS).'}
+    if(j.status!=='tunnel'&&j.status!=='redirect'){st.textContent='رفض السيرفر الطلب'+(j.error&&j.error.code?' ('+j.error.code+')':'')+'.';dlBusy=false;return}
+    link=j.url;
+  }catch(err){st.textContent='تعذر الاتصال بالسيرفر. تأكد من العنوان، ومن أنه يسمح بالطلبات من موقعك (CORS).';dlBusy=false;return}
+  try{
+    st.textContent='جارٍ التنزيل…';bar.classList.remove('hide');bar.firstChild.style.width='0';
+    const r=await fetch(link);if(!r.ok)throw new Error('http');
+    const total=+r.headers.get('content-length')||0,rd=r.body.getReader(),parts=[];let got=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;
+      st.textContent='جارٍ التنزيل… '+mb(got)+(total?' من '+mb(total):'');if(total)bar.firstChild.style.width=(got/total*100)+'%'}
+    const blob=new Blob(parts,{type:r.headers.get('content-type')||(audio?'audio/mpeg':'video/mp4')});
+    await addOffline({blob,title:title||'بدون عنوان',vid:id,kind:audio?'audio':'video'});
+    st.textContent='اتحفظ في «التنزيلات» ويشتغل من غير نت.';
+  }catch(err){
+    const a=document.createElement('a');a.href=link;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+    st.textContent='السيرفر منع الحفظ داخل التطبيق، فاتحمّل الملف على الجهاز. ضيفه من تبويب «التنزيلات» ثم «إضافة ملف من الجهاز».';
+  }
+  bar.classList.add('hide');dlBusy=false;
 });
+
+/* ---------- offline library ---------- */
+const mb=n=>(n/1048576).toFixed(n<10485760?1:0)+' MB';
+let dbp=null;
+function db(){
+  return dbp=dbp||new Promise((ok,no)=>{const r=indexedDB.open('calm-offline',1);
+    r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('meta',{keyPath:'id'});d.createObjectStore('blobs')};
+    r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+}
+async function tx(stores,mode,fn){const d=await db();return new Promise((ok,no)=>{const t=d.transaction(stores,mode);let out;Promise.resolve(fn(t)).then(v=>out=v);t.oncomplete=()=>ok(out);t.onerror=t.onabort=()=>no(t.error)})}
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function allMeta(){return tx(['meta'],'readonly',t=>req(t.objectStore('meta').getAll()))}
+async function getMeta(id){return tx(['meta'],'readonly',t=>req(t.objectStore('meta').get(id)))}
+async function putMeta(m){return tx(['meta'],'readwrite',t=>{t.objectStore('meta').put(m)})}
+async function getBlob(id){return tx(['blobs'],'readonly',t=>req(t.objectStore('blobs').get(id)))}
+async function addOffline({blob,title,vid,kind}){
+  let thumb=null;
+  if(vid){try{const r=await fetch('https://i.ytimg.com/vi/'+vid+'/mqdefault.jpg');if(r.ok)thumb=await r.blob()}catch(e){}}
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const m={id,title,vid:vid||null,kind,size:blob.size,type:blob.type,added:Date.now(),t:0,dur:0,thumb:!!thumb};
+  await tx(['meta','blobs'],'readwrite',t=>{t.objectStore('meta').put(m);t.objectStore('blobs').put({file:blob,thumb},id)});
+  try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(e){}
+  renderOff();
+}
+const urls=[];
+async function renderOff(){
+  let list=[];try{list=await allMeta()}catch(e){$('#olist').innerHTML='<p class="mut">المتصفح ده مش بيسمح بالتخزين.</p>';return}
+  while(urls.length)URL.revokeObjectURL(urls.pop());
+  list.sort((a,b)=>b.added-a.added);
+  const thumbs={};
+  for(const m of list){if(m.thumb){try{const b=await getBlob(m.id);if(b&&b.thumb){const u=URL.createObjectURL(b.thumb);urls.push(u);thumbs[m.id]=u}}catch(e){}}}
+  $('#olist').innerHTML=list.length?list.map(m=>{
+    const src=thumbs[m.id]||(m.vid?'https://i.ytimg.com/vi/'+m.vid+'/mqdefault.jpg':'');
+    const pct=m.dur?Math.min(100,m.t/m.dur*100|0):0;
+    return `<li data-k="${esc(m.id)}"><button class="item hi"><span class="th">${src?`<img src="${esc(src)}" alt="" onerror="this.style.visibility='hidden'">`:''}<i style="width:${m.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(m.title)}</span><span class="m"><span class="tag">${m.kind==='audio'?'صوت':'فيديو'}</span>${mb(m.size)}${m.dur?' · '+(m.done?'خلصت':'وقفت عند '+fmt(m.t)+' من '+fmt(m.dur)):''}</span></span></button><button class="del" aria-label="احذف التنزيل">×</button></li>`}).join('')
+    :'<p class="mut">مفيش تنزيلات. حمّل من زرار MP3/MP4 تحت أي فيديو، أو ضيف ملف من جهازك.</p>';
+  try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();$('#ospace').textContent='المساحة المستخدمة: '+mb(e.usage||0)+' من حوالي '+mb(e.quota||0)+' متاحة للتطبيق.'}}catch(e){}
+}
+$('#addf').addEventListener('change',async e=>{
+  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  const m=$('#omsg');let n=0;
+  for(const f of fs){
+    m.textContent='جارٍ إضافة '+f.name+'…';
+    try{await addOffline({blob:f,title:f.name.replace(/\.[^.]+$/,''),vid:null,kind:/^audio|\.mp3$|\.m4a$/i.test(f.type||f.name)?'audio':'video'});n++}
+    catch(err){m.textContent='مفيش مساحة كفاية أو المتصفح رفض حفظ '+f.name+'.';return}
+  }
+  m.textContent='اتضاف '+n+' ملف.';
+});
+let lcur=null,ltick=null;
+$('#olist').addEventListener('click',async e=>{
+  const li=e.target.closest('li');if(!li)return;const id=li.dataset.k;
+  if(e.target.closest('.del')){
+    if(!confirm('تحذف الملف ده من التنزيلات؟'))return;
+    await tx(['meta','blobs'],'readwrite',t=>{t.objectStore('meta').delete(id);t.objectStore('blobs').delete(id)});
+    renderOff();return;
+  }
+  openLocal(id);
+});
+async function openLocal(id){
+  const m=await getMeta(id),b=await getBlob(id);if(!m||!b)return;
+  stop();show('local');
+  const v=$('#lvid');lcur=m;
+  const u=URL.createObjectURL(b.file);v.dataset.u=u;
+  let poster='';if(b.thumb){poster=URL.createObjectURL(b.thumb);v.dataset.p=poster}
+  v.poster=poster;v.classList.toggle('aud',m.kind==='audio');
+  $('#lttl').textContent=m.title;v.src=u;
+  v.onloadedmetadata=()=>{if(m.t&&!m.done&&m.t<v.duration-3)v.currentTime=m.t;v.play().catch(()=>{})};
+}
+async function lsave(){
+  const v=$('#lvid');if(!lcur||!v.duration)return;
+  lcur.dur=Math.floor(v.duration);lcur.done=v.ended;lcur.t=v.ended?0:Math.floor(v.currentTime);
+  try{await putMeta(lcur)}catch(e){}
+}
+const lv=$('#lvid');
+lv.addEventListener('play',()=>{clearInterval(ltick);ltick=setInterval(lsave,5000)});
+lv.addEventListener('pause',()=>{clearInterval(ltick);lsave()});
+lv.addEventListener('ended',()=>{clearInterval(ltick);lsave()});
+$('#lback').onclick=async()=>{
+  clearInterval(ltick);await lsave();const v=$('#lvid');v.pause();v.removeAttribute('src');v.load();
+  ['u','p'].forEach(k=>{if(v.dataset[k]){URL.revokeObjectURL(v.dataset[k]);delete v.dataset[k]}});
+  lcur=null;show('home');tab('off');
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)lsave()});
 
 const CK='calm-chan-v1',KK='calm-key';
 let chans={},ck='',cc=null;
 try{chans=JSON.parse(localStorage.getItem(CK))||{}}catch(e){}
 try{ck=localStorage.getItem(KK)||''}catch(e){}
 const saveChans=()=>{try{localStorage.setItem(CK,JSON.stringify(chans))}catch(e){}};
-const keyErr=e=>({nokey:'أضف مفتاح API من الأسفل أولًا.',keyInvalid:'المفتاح غير صحيح أو مقيّد بنطاق آخر.',quotaExceeded:'انتهت الحصة اليومية للمفتاح.',accessNotConfigured:'فعّل YouTube Data API v3 للمشروع.',forbidden:'رفض يوتيوب الطلب.'}[e.message]||'تعذر التحميل. تأكد من الاتصال والمفتاح.');
+const keyErr=e=>(e.detail&&e.message==='forbidden'?'رفض يوتيوب الطلب: '+e.detail+' ':'')+({nokey:'أضف مفتاح API من الأسفل أولًا.',keyInvalid:'المفتاح غير صحيح أو مقيّد بنطاق آخر.',quotaExceeded:'انتهت الحصة اليومية للمفتاح.',accessNotConfigured:'فعّل YouTube Data API v3 للمشروع.',forbidden:'راجع تقييد النطاق للمفتاح في Google Cloud.'}[e.message]||'تعذر التحميل. تأكد من الاتصال والمفتاح.');
 async function api(path,params){
   if(!ck)throw new Error('nokey');
   const u=new URL('https://www.googleapis.com/youtube/v3/'+path);
   Object.entries({...params,key:ck}).forEach(([a,b])=>u.searchParams.set(a,b));
   const r=await fetch(u),j=await r.json();
-  if(!r.ok)throw new Error((j.error&&j.error.errors&&j.error.errors[0].reason)||'error');
+  if(!r.ok){const er=new Error((j.error&&j.error.errors&&j.error.errors[0].reason)||'error');er.detail=(j.error&&j.error.message)||'';throw er}
   return j;
 }
 function dur(s){const m=s.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/)||[];return fmt((+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0))}
