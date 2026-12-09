@@ -14,10 +14,10 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file('../calm.keystore')
-            storePassword 'calmplayer'
+            storeFile file('../release.keystore')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
             keyAlias 'calm'
-            keyPassword 'calmplayer'
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
         }
     }
     buildTypes {
