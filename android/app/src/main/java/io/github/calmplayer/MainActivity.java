@@ -1,30 +1,304 @@
 package io.github.calmplayer;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.WindowManager;
 
-import com.google.androidbrowserhelper.trusted.LauncherActivity;
+import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.ContentBlocking;
+import org.mozilla.geckoview.GeckoResult;
+import org.mozilla.geckoview.GeckoRuntime;
+import org.mozilla.geckoview.GeckoRuntimeSettings;
+import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoSessionSettings;
+import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.WebResponse;
 
-/** Turns a shared YouTube link into Calm Player's "?text=" launch URL and opens it in the Trusted Web Activity. */
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Map;
+
+/**
+ * Calm Player on its own copy of Mozilla's engine (GeckoView).
+ * App blockers see only this app, Google sees a real browser for sign-in,
+ * and navigation is locked to the Calm Player site plus Google sign-in pages.
+ */
 public class MainActivity extends Activity {
     static final String HOME = "https://mohamedomar68866-web.github.io/calm-player-0.6/";
+    static final int PICK = 1, SAVE = 2;
+    static GeckoRuntime runtime;
+
+    final Handler ui = new Handler(Looper.getMainLooper());
+    GeckoView view;
+    GeckoSession session;
+    boolean canGoBack, fullscreen;
+
+    GeckoSession.PromptDelegate.FilePrompt pendingFile;
+    GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult;
+    WebResponse pendingDownload;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        String url = HOME;
-        Intent in = getIntent();
-        if (in != null && Intent.ACTION_SEND.equals(in.getAction())) {
-            String t = in.getStringExtra(Intent.EXTRA_TEXT);
-            if (t != null && t.length() < 2000) url = HOME + "?text=" + Uri.encode(t);
+        getWindow().setStatusBarColor(Color.parseColor("#0e1311"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0e1311"));
+        view = new GeckoView(this);
+        setContentView(view);
+
+        if (runtime == null) {
+            GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
+                    .contentBlocking(new ContentBlocking.Settings.Builder()
+                            // the YouTube player is embedded in our page, so it needs its own (YouTube) cookies to see the user's sign-in
+                            .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_ALL)
+                            .antiTracking(ContentBlocking.AntiTracking.NONE)
+                            .build())
+                    .aboutConfigEnabled(false)
+                    .build();
+            runtime = GeckoRuntime.create(getApplicationContext(), settings);
         }
-        Intent out = new Intent(this, LauncherActivity.class);
-        out.setAction(Intent.ACTION_VIEW);
-        out.setData(Uri.parse(url));
-        out.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(out);
-        finish();
+
+        session = new GeckoSession(new GeckoSessionSettings.Builder()
+                .usePrivateMode(false)
+                .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+                .build());
+        session.setNavigationDelegate(new Nav());
+        session.setContentDelegate(new Content());
+        session.setPromptDelegate(new Prompts());
+        session.setPermissionDelegate(new Permissions());
+        session.open(runtime);
+        view.setSession(session);
+        session.loadUri(startUrl(getIntent()));
+    }
+
+    static String startUrl(Intent i) {
+        if (i != null && Intent.ACTION_SEND.equals(i.getAction())) {
+            String t = i.getStringExtra(Intent.EXTRA_TEXT);
+            if (t != null && t.length() < 2000) return HOME + "?text=" + Uri.encode(t);
+        }
+        return HOME;
+    }
+
+    /** Pages the app may open at top level. Everything else (YouTube itself, other sites) is refused. */
+    static boolean allowed(String u) {
+        if (u == null) return false;
+        if (u.startsWith(HOME) || u.startsWith("about:") || u.startsWith("blob:") || u.startsWith("data:")) return true;
+        Uri x = Uri.parse(u);
+        String h = x.getHost(), p = x.getPath() == null ? "" : x.getPath();
+        if (h == null || !"https".equals(x.getScheme())) return false;
+        h = h.toLowerCase();
+        if (h.equals("accounts.google.com") || h.startsWith("accounts.google.")) return true;
+        if (h.equals("accounts.youtube.com") || h.equals("consent.youtube.com") || h.equals("consent.google.com")) return true;
+        if (h.equals("www.google.com") && (p.startsWith("/accounts") || p.startsWith("/recaptcha") || p.startsWith("/sorry"))) return true;
+        if (isYouTube(h) && p.startsWith("/signin")) return true;
+        return false;
+    }
+
+    static boolean isYouTube(String h) {
+        return h.equals("youtube.com") || h.equals("www.youtube.com") || h.equals("m.youtube.com");
+    }
+
+    class Nav implements GeckoSession.NavigationDelegate {
+        @Override
+        public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
+            if (allowed(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+            Uri x = Uri.parse(r.uri);
+            if (x.getHost() != null && isYouTube(x.getHost().toLowerCase())) {
+                // e.g. the end of Google sign-in sends you to youtube.com: go back to Calm Player instead
+                ui.post(() -> s.loadUri(HOME));
+            }
+            return GeckoResult.fromValue(AllowOrDeny.DENY);
+        }
+
+        @Override
+        public GeckoResult<AllowOrDeny> onSubframeLoadRequest(GeckoSession s, LoadRequest r) {
+            return GeckoResult.fromValue(AllowOrDeny.ALLOW); // the embedded YouTube player lives in a frame
+        }
+
+        @Override
+        public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
+            if (allowed(uri)) ui.post(() -> s.loadUri(uri)); // open sign-in in the same screen
+            return null; // never open new windows
+        }
+
+        @Override
+        public void onCanGoBack(GeckoSession s, boolean can) { canGoBack = can; }
+    }
+
+    class Content implements GeckoSession.ContentDelegate {
+        @Override
+        public void onFullScreen(GeckoSession s, boolean full) {
+            fullscreen = full;
+            View d = getWindow().getDecorView();
+            if (full) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                d.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                d.setSystemUiVisibility(0);
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+        }
+
+        @Override
+        public void onExternalResponse(GeckoSession s, WebResponse r) {
+            // a download, e.g. the backup file: ask where to save it
+            if (pendingDownload != null) closeQuietly(pendingDownload.body);
+            pendingDownload = r;
+            String type = header(r, "Content-Type");
+            if (type == null || type.isEmpty()) type = "application/octet-stream";
+            type = type.split(";")[0].trim();
+            String name = fileName(header(r, "Content-Disposition"));
+            if (name == null) name = type.contains("json") ? "calm-player-backup.json" : "calm-player-file";
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType(type);
+            i.putExtra(Intent.EXTRA_TITLE, name);
+            try { startActivityForResult(i, SAVE); } catch (Exception e) { closeQuietly(r.body); pendingDownload = null; }
+        }
+
+        @Override
+        public void onCrash(GeckoSession s) { recreate(); }
+
+        @Override
+        public void onKill(GeckoSession s) { recreate(); }
+    }
+
+    class Prompts implements GeckoSession.PromptDelegate {
+        @Override
+        public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession s, AlertPrompt p) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            new AlertDialog.Builder(MainActivity.this)
+                    .setMessage(p.message)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> res.complete(p.dismiss()))
+                    .setOnCancelListener(d -> res.complete(p.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession s, ButtonPrompt p) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            new AlertDialog.Builder(MainActivity.this)
+                    .setMessage(p.message)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> res.complete(p.confirm(ButtonPrompt.Type.POSITIVE)))
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> res.complete(p.confirm(ButtonPrompt.Type.NEGATIVE)))
+                    .setOnCancelListener(d -> res.complete(p.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s, FilePrompt p) {
+            if (pendingFileResult != null) pendingFileResult.complete(pendingFile.dismiss());
+            pendingFile = p;
+            pendingFileResult = new GeckoResult<>();
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            ArrayList<String> media = new ArrayList<>();
+            if (p.mimeTypes != null) for (String t : p.mimeTypes) {
+                if (t != null && (t.startsWith("audio/") || t.startsWith("video/"))) media.add(t);
+            }
+            if (!media.isEmpty()) i.putExtra(Intent.EXTRA_MIME_TYPES, media.toArray(new String[0]));
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.type == FilePrompt.Type.MULTIPLE);
+            GeckoResult<PromptResponse> res = pendingFileResult;
+            try {
+                startActivityForResult(i, PICK);
+            } catch (Exception e) {
+                res.complete(p.dismiss());
+                pendingFile = null;
+                pendingFileResult = null;
+            }
+            return res;
+        }
+    }
+
+    class Permissions implements GeckoSession.PermissionDelegate {
+        @Override
+        public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s, ContentPermission perm) {
+            int p = perm.permission;
+            boolean ok = p == PERMISSION_AUTOPLAY_AUDIBLE || p == PERMISSION_AUTOPLAY_INAUDIBLE
+                    || p == PERMISSION_PERSISTENT_STORAGE || p == PERMISSION_MEDIA_KEY_SYSTEM_ACCESS;
+            return GeckoResult.fromValue(ok ? ContentPermission.VALUE_ALLOW : ContentPermission.VALUE_DENY);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == PICK && pendingFileResult != null) {
+            GeckoSession.PromptDelegate.FilePrompt p = pendingFile;
+            GeckoResult<GeckoSession.PromptDelegate.PromptResponse> out = pendingFileResult;
+            pendingFile = null;
+            pendingFileResult = null;
+            ArrayList<Uri> uris = new ArrayList<>();
+            if (res == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+                } else if (data.getData() != null) uris.add(data.getData());
+            }
+            if (uris.isEmpty()) out.complete(p.dismiss());
+            else if (uris.size() == 1) out.complete(p.confirm(this, uris.get(0)));
+            else out.complete(p.confirm(this, uris.toArray(new Uri[0])));
+            return;
+        }
+        if (req == SAVE && pendingDownload != null) {
+            WebResponse r = pendingDownload;
+            pendingDownload = null;
+            if (res != RESULT_OK || data == null || data.getData() == null) { closeQuietly(r.body); return; }
+            Uri target = data.getData();
+            new Thread(() -> {
+                try (InputStream in = r.body; OutputStream out = getContentResolver().openOutputStream(target)) {
+                    if (in == null || out == null) return;
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                } catch (Exception ignored) {}
+            }).start();
+            return;
+        }
+        super.onActivityResult(req, res, data);
+    }
+
+    static String header(WebResponse r, String name) {
+        if (r.headers == null) return null;
+        for (Map.Entry<String, String> e : r.headers.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(name)) return e.getValue();
+        }
+        return null;
+    }
+
+    static String fileName(String cd) {
+        if (cd == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?").matcher(cd);
+        if (!m.find()) return null;
+        String n = Uri.decode(m.group(1)).replaceAll("[\\\\/:*?\"<>|]", "_");
+        return n.isEmpty() ? null : n;
+    }
+
+    static void closeQuietly(InputStream in) {
+        try { if (in != null) in.close(); } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (Intent.ACTION_SEND.equals(i.getAction())) session.loadUri(startUrl(i));
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (fullscreen) { session.exitFullScreen(); return; }
+        if (canGoBack) { session.goBack(); return; }
+        super.onBackPressed();
     }
 }
