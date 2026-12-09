@@ -194,6 +194,11 @@ let hist={},player=null,cur=null,tick=null,listTimer=null;
 try{hist=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(hist))}catch(e){}};
 
+const NATIVE=()=>document.documentElement.dataset.calmApp==='1';
+let nseq=0;const npend={};
+addEventListener('message',e=>{const d=e.data;if(e.source!==window||!d||d.calm!=='res')return;const pr=npend[d.id];if(!pr)return;delete npend[d.id];d.error?pr.rej(new Error(d.error)):pr.res(d.data)});
+function native(op,args){return new Promise((res,rej)=>{const id=++nseq;npend[id]={res,rej};postMessage({calm:'req',id,op,args:args||{}},location.origin);setTimeout(()=>{if(npend[id]){delete npend[id];rej(new Error('timeout'))}},25000)})}
+
 function parse(text){
   const m=(text||'').match(/https?:\/\/[^\s]+/); if(!m) return null;
   let u; try{u=new URL(m[0])}catch(e){return null}
@@ -202,7 +207,8 @@ function parse(text){
   if(h==='youtu.be') v=u.pathname.slice(1,12);
   else if(h==='youtube.com'){
     v=u.searchParams.get('v');
-    const p=u.pathname.match(/^\/(shorts|embed|live)\/([\w-]{11})/); if(p) v=p[2];
+    if(/^\/shorts\//.test(u.pathname)) return {shorts:true};
+    const p=u.pathname.match(/^\/(embed|live)\/([\w-]{11})/); if(p) v=p[2];
   } else return null;
   let list=u.searchParams.get('list');
   if(list&&/^(RD|WL|LL)/.test(list)) list=null;
@@ -256,7 +262,7 @@ function play(p){
 
 function onState(e){
   clearInterval(tick);
-  if(e.data===1||e.data===5)markCur();
+  if(e.data===1||e.data===5){markCur();skipShort()}
   if(e.data===1){
     const d=player.getVideoData();if(d&&d.title)$('#ttl').textContent=d.title;
     tick=setInterval(()=>save(false),5000);
@@ -299,6 +305,7 @@ const back=()=>home();
 
 function submit(text){
   const p=parse(text);
+  if(p&&p.shorts){$('#err').textContent='الـ Shorts مش مسموحة في مشغل هادئ.';return}
   if(!p){$('#err').textContent='ده مش رابط يوتيوب. انسخ الرابط كامل وجرب تاني.';return}
   $('#err').textContent='';$('#u').value='';
   const sv=p.list&&saved[p.list]&&saved[p.list].ids.length?saved[p.list]:null;
@@ -307,8 +314,10 @@ function submit(text){
 
 $('#f').addEventListener('submit',e=>{e.preventDefault();submit($('#u').value)});
 $('#paste').addEventListener('click',async()=>{
-  try{const t=await navigator.clipboard.readText();$('#u').value=t;submit(t)}
-  catch(e){$('#err').textContent='المتصفح منع القراءة من الحافظة. الصق الرابط يدويًا.'}
+  let t=null;
+  try{t=await navigator.clipboard.readText()}catch(e){}
+  if(!t&&NATIVE()){try{t=await native('clipboard')}catch(e){}}
+  if(t){$('#u').value=t;submit(t)}else $('#err').textContent='مقدرتش أقرا الحافظة. الصق الرابط يدويًا (اضغط مطولًا على الخانة).';
 });
 $('#hist').addEventListener('click',e=>{
   const li=e.target.closest('li');if(!li)return;const k=li.dataset.k,x=hist[k];
@@ -327,9 +336,29 @@ function watchList(){
     if(ids&&ids.length){clearInterval(listTimer);renderList(ids);if(cur&&cur.ask&&!saved[cur.list])showAsk(ids)}else if(++n>40)clearInterval(listTimer);
   },500);
 }
+let shorts=new Set();try{shorts=new Set(JSON.parse(localStorage.getItem('calm-shorts'))||[])}catch(e){}
+const shortsChecked=new Set();
+async function checkShorts(ids){
+  if(!NATIVE())return;
+  const todo=ids.filter(id=>!shorts.has(id)&&!shortsChecked.has(id));
+  for(let i=0;i<todo.length;i+=50){
+    const part=todo.slice(i,i+50);
+    try{(await native('isShorts',{ids:part})).forEach(id=>shorts.add(id))}catch(e){return}
+    part.forEach(id=>shortsChecked.add(id));
+    try{localStorage.setItem('calm-shorts',JSON.stringify([...shorts].slice(-3000)))}catch(e){}
+    applyShorts();
+  }
+}
+function applyShorts(){
+  document.querySelectorAll('#plist .pi').forEach(b=>{const t=b.querySelector('.t');if(t&&shorts.has(t.dataset.id))b.closest('li').classList.add('hide')});
+  skipShort();
+}
+function skipShort(){
+  try{const id=player&&player.getVideoData().video_id;if(id&&shorts.has(id)){const l=player.getPlaylist()||[],i=player.getPlaylistIndex();if(i<l.length-1)player.nextVideo();else{player.stopVideo();$('#msg').textContent='القائمة خلصت (اتخطيت الـ Shorts).'}}}catch(e){}
+}
 function renderList(ids){
   $('#plist').innerHTML=ids.map((id,i)=>`<li><button class="pi" data-i="${i}"><span>${i+1}</span>${th(id,'sm')}<span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;min-width:0">${esc(titles[id]||'فيديو '+(i+1))}</span></button></li>`).join('');
-  markCur();fetchTitles(ids);
+  markCur();fetchTitles(ids.filter(id=>!shorts.has(id)));applyShorts();checkShorts(ids);
 }
 function markCur(){
   let i=-1;try{i=player.getPlaylistIndex()}catch(e){}
@@ -345,7 +374,7 @@ async function fetchTitles(ids){
         const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id));
         if(!r.ok)continue;
         const j=await r.json();titles[id]=j.title;
-        const el=document.querySelector('.t[data-id="'+id+'"]');if(el)el.textContent=j.title;
+        document.querySelectorAll('.t[data-id="'+id+'"]').forEach(el=>el.textContent=j.title);
       }catch(e){}
     }
   };
@@ -376,7 +405,7 @@ function showAsk(ids){
       a.innerHTML='<span>اسم القائمة:</span><input id="sname" value="'+esc(titles[ids[0]]||'قائمة جديدة')+'"><button class="go" data-a="s" style="flex:0 0 auto;padding:10px 22px">حفظ</button>';
     }else if(b.dataset.a==='s'){
       const name=$('#sname').value.trim()||'قائمة محفوظة';
-      saved[cur.list]={name,ids:ids.slice(),created:Date.now()};persistSaved();
+      saved[cur.list]={name,ids:ids.filter(id=>!shorts.has(id)),created:Date.now()};persistSaved();
       cur.ptitle=name;cur.ask=false;a.classList.add('hide');renderSaved();
     }
   };
@@ -397,6 +426,19 @@ $('#saved').addEventListener('click',e=>{
   else if(confirm('تحذف القائمة «'+x.name+'» من المحفوظات؟')){delete saved[k];persistSaved();renderSaved()}
 });
 
+function listIds(list){
+  return Promise.race([new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),30000)),listIds0(list)]);
+}
+function listIds0(list){
+  return new Promise((res,rej)=>apiReady(()=>{
+    const w=document.createElement('div');$('#tmpwrap').appendChild(w);
+    let t=null,n=0,tp=null,fin=false;
+    const done=(v,err)=>{if(fin)return;fin=true;clearInterval(t);try{tp.destroy()}catch(e){}try{w.remove()}catch(e){}err?rej(err):res(v)};
+    tp=new YT.Player(w,{width:'200',height:'200',events:{
+      onReady:()=>{tp.cuePlaylist({listType:'playlist',list});t=setInterval(()=>{let ids=null;try{ids=tp.getPlaylist()}catch(e){}if(ids&&ids.length)done(ids);else if(++n>30)done(null,new Error('empty'))},500)},
+      onError:()=>done(null,new Error('unavailable'))}});
+  }));
+}
 let updating=false;
 function updateSaved(k){
   if(updating)return;updating=true;
@@ -446,8 +488,8 @@ $('#edit').addEventListener('click',e=>{
   [ids[i],ids[j]]=[ids[j],ids[i]];persistSaved();openEdit(editKey);
 });
 
-const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.0.0';
+const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.1.0';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
@@ -652,6 +694,16 @@ function renderChans(){
 }
 $('#cf').addEventListener('submit',async e=>{
   e.preventDefault();const q=chanQuery($('#cu').value),m=$('#cmsg');
+  if(NATIVE()){
+    if(!$('#cu').value.trim())return;
+    m.textContent='جارٍ البحث…';
+    try{
+      const r=await native('resolveChannel',{input:$('#cu').value});
+      chans[r.id]={id:r.id,name:r.name||r.id,img:r.img||'',up:'UU'+r.id.slice(2),added:Date.now()};
+      saveChans();$('#cu').value='';m.textContent='تم حفظ «'+(r.name||r.id)+'».';renderChans();
+    }catch(err){m.textContent=err.message==='badlink'?'الصق رابط قناة يوتيوب (فيه @الاسم أو /channel/).':'ملقتش القناة. اتأكد من الرابط والإنترنت.'}
+    return;
+  }
   if(!q){m.textContent='الصق رابط قناة بصيغة @الاسم أو youtube.com/channel/UC…';return}
   m.textContent='جارٍ البحث…';
   try{
@@ -672,11 +724,37 @@ function openChan(k){
   $('#cl').classList.add('hide');$('#cv').classList.remove('hide');$('#ctitle').textContent=chans[k].name;csub('v');
 }
 function csub(mode){
-  cc.mode=mode;cc.next=null;cc.n++;
+  cc.mode=mode;cc.next=null;cc.n++;cc.pos=0;
   document.querySelectorAll('#csub button').forEach(b=>b.setAttribute('aria-selected',b.dataset.s===mode));
   $('#cgrid').innerHTML='';$('#cmore').classList.add('hide');moreChan();
 }
+async function moreChanKeyless(){
+  const m=$('#cmsg2'),c=chans[cc.k],mode=cc.mode,my=cc.n,tok=cc,live=()=>cc===tok&&cc.n===my;
+  try{
+    if(mode==='v'){
+      if(!cc.ids){
+        m.textContent='جارٍ التحميل…';
+        let ids=null;try{ids=await listIds('UULF'+c.id.slice(2))}catch(e){}
+        if(!ids)ids=[];
+        if(!live())return;cc.ids=ids;cc.pos=0;
+      }
+      const part=cc.ids.slice(cc.pos,cc.pos+30);cc.pos+=part.length;
+      $('#cgrid').insertAdjacentHTML('beforeend',part.map(id=>`<li data-v="${esc(id)}"><button class="item hi">${th(id)}<span class="tx"><span class="t" data-id="${esc(id)}">${esc(titles[id]||'…')}</span></span></button></li>`).join(''));
+      fetchTitles(part);
+      $('#cmore').classList.toggle('hide',cc.pos>=cc.ids.length);
+      m.textContent=cc.ids.length?'':'القناة دي مالهاش فيديوهات عادية (Shorts بس أو مفيش).';
+    }else{
+      if(!NATIVE()){m.textContent='قوائم القناة بتظهر في تطبيق الأندرويد، أو لو أضفت مفتاح API تحت.';return}
+      m.textContent='جارٍ التحميل…';
+      const pls=await native('channelPlaylists',{id:c.id});if(!live())return;
+      $('#cgrid').innerHTML=pls.map(p=>`<li data-l="${esc(p.id)}"><button class="item hi"><span class="th">${p.thumb?`<img src="${esc(p.thumb)}" alt="" loading="lazy">`:''}</span><span class="tx"><span class="t">${esc(p.title||'قائمة')}</span>${p.count?`<span class="m">${esc(p.count)}</span>`:''}</span></button></li>`).join('');
+      $('#cmore').classList.add('hide');
+      m.textContent=pls.length?'':'القناة مالهاش قوائم تشغيل عامة.';
+    }
+  }catch(err){if(live())m.textContent='تعذر التحميل. تأكد من الإنترنت وجرب تاني.'}
+}
 async function moreChan(){
+  if(NATIVE()||!ck)return moreChanKeyless();
   const m=$('#cmsg2'),c=chans[cc.k],mode=cc.mode,my=cc.n,tok=cc;m.textContent='جارٍ التحميل…';
   try{
     let html='',next=null;
@@ -715,7 +793,8 @@ $('#ksave').onclick=async()=>{
   m.textContent='جارٍ التحقق…';
   try{await api('videos',{part:'id',id:'M7lc1UVf-VE'});m.textContent='المفتاح يعمل.'}catch(e){m.textContent=keyErr(e)}
 };
-if(!ck){$('#kset').open=true;$('#cmsg').textContent='أول خطوة: الصق مفتاح API من الأسفل.'}
+if(NATIVE()){$('#kset').classList.add('hide');$('#cu').placeholder='رابط القناة (@الاسم أو /channel/)'}
+else if(!ck){$('#kset').open=true;$('#cmsg').textContent='أول خطوة: الصق مفتاح API من الأسفل.'}
 renderChans();
 
 if(/CalmApp\//.test(navigator.userAgent)){const a=$('#acct');if(a)a.classList.add('hide')}
