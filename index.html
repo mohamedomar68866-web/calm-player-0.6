@@ -233,7 +233,7 @@ function play(p){
   const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
   cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle,ask:p.ask};
   show('view');
-  $('#plist').innerHTML='';$('#dlst').textContent='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#stage').classList.remove('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
+  $('#plist').innerHTML='';if($('#dlst'))$('#dlst').textContent='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#stage').classList.remove('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
   const same=(!p.list||p.pos==null||p.pos===old.index)&&(!p.ids||p.ids.indexOf(old.v)>=0);
   const resumable=same&&old.t&&old.dur&&old.t<old.dur*.95;
   const start=p.t||(resumable?old.t:0);
@@ -281,7 +281,14 @@ function save(done){
   }catch(_){}
 }
 
-function show(id){['home','view','local'].forEach(x=>$('#'+x).classList.toggle('hide',x!==id))}
+let navDepth=0;
+function pushNav(){try{history.pushState({calm:navDepth+1},'');navDepth++}catch(e){}}
+function navBack(fn){if(navDepth>0)history.back();else fn()}
+function show(id){
+  const fromHome=!$('#home').classList.contains('hide');
+  ['home','view','local'].forEach(x=>$('#'+x).classList.toggle('hide',x!==id));
+  if(id!=='home'&&fromHome)pushNav();
+}
 function stop(){
   clearInterval(tick);save(false);
   if(player){try{player.destroy()}catch(e){}player=null}
@@ -308,7 +315,7 @@ $('#hist').addEventListener('click',e=>{
   if(e.target.closest('.del')){delete hist[k];persist();render()}
   else if(x){const sv=x.list&&saved[x.list]&&saved[x.list].ids.length?saved[x.list]:null;play(sv?{list:x.list,ids:sv.ids,ptitle:sv.name}:{v:x.v,list:x.list,t:0,ptitle:x.ptitle})}
 });
-$('#back').addEventListener('click',back);$('#back2').addEventListener('click',back);
+$('#back').addEventListener('click',()=>navBack(back));$('#back2').addEventListener('click',()=>navBack(back));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save(false)});
 addEventListener('pagehide',()=>save(false));
 
@@ -415,8 +422,10 @@ function updateSaved(k){
     }});
   });
 }
+function closeEditDone(){closeEdit();renderSaved()}
 function closeEdit(){editKey=null;$('#edit').classList.add('hide');$('#saved').classList.remove('hide')}
 function openEdit(k){
+  if(!editKey)pushNav();
   editKey=k;const x=saved[k],el=$('#edit');
   $('#saved').classList.add('hide');el.classList.remove('hide');
   el.innerHTML='<div class="row" style="align-items:center;margin-bottom:8px"><button class="ghost" data-a="done">تم</button><input id="ename" value="'+esc(x.name)+'" aria-label="اسم القائمة" style="flex:1;direction:rtl;text-align:start;padding:10px"></div><ul>'
@@ -426,7 +435,7 @@ function openEdit(k){
 $('#edit').addEventListener('change',e=>{if(e.target.id==='ename'&&editKey){const v=e.target.value.trim();if(v){saved[editKey].name=v;persistSaved()}}});
 $('#edit').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||!editKey)return;
-  if(b.dataset.a==='done'){closeEdit();renderSaved();return}
+  if(b.dataset.a==='done'){navBack(closeEditDone);return}
   if(b.dataset.d!=null){
     const L=saved[editKey],i=+b.dataset.d;
     if(confirm('تحذف هذا الفيديو من القائمة؟')){(L.removed=L.removed||[]).push(L.ids[i]);L.ids.splice(i,1);persistSaved();openEdit(editKey)}
@@ -437,7 +446,7 @@ $('#edit').addEventListener('click',e=>{
   [ids[i],ids[j]]=[ids[j],ids[i]];persistSaved();openEdit(editKey);
 });
 
-const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent);
+const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
 const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.0.0';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
@@ -607,11 +616,12 @@ const lv=$('#lvid');
 lv.addEventListener('play',()=>{clearInterval(ltick);ltick=setInterval(lsave,5000)});
 lv.addEventListener('pause',()=>{clearInterval(ltick);lsave()});
 lv.addEventListener('ended',()=>{clearInterval(ltick);lsave()});
-$('#lback').onclick=async()=>{
+async function closeLocal(){
   clearInterval(ltick);await lsave();const v=$('#lvid');v.pause();v.removeAttribute('src');v.load();
   ['u','p'].forEach(k=>{if(v.dataset[k]){URL.revokeObjectURL(v.dataset[k]);delete v.dataset[k]}});
   lcur=null;show('home');tab('off');
-};
+}
+$('#lback').onclick=()=>navBack(closeLocal);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)lsave()});
 
 const CK='calm-chan-v1',KK='calm-key';
@@ -657,6 +667,7 @@ $('#clist').addEventListener('click',e=>{
   else openChan(k);
 });
 function openChan(k){
+  pushNav();
   cc={k,mode:'v',next:null,n:0};
   $('#cl').classList.add('hide');$('#cv').classList.remove('hide');$('#ctitle').textContent=chans[k].name;csub('v');
 }
@@ -695,7 +706,8 @@ $('#cgrid').addEventListener('click',e=>{
 });
 $('#csub').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&cc)csub(b.dataset.s)});
 $('#cmore').onclick=()=>{if(cc)moreChan()};
-$('#cback').onclick=()=>{cc=null;$('#cv').classList.add('hide');$('#cl').classList.remove('hide')};
+function closeChan(){cc=null;$('#cv').classList.add('hide');$('#cl').classList.remove('hide')}
+$('#cback').onclick=()=>navBack(closeChan);
 $('#kinp').value=ck;
 $('#ksave').onclick=async()=>{
   ck=$('#kinp').value.trim();try{localStorage.setItem(KK,ck)}catch(e){}
@@ -706,11 +718,17 @@ $('#ksave').onclick=async()=>{
 if(!ck){$('#kset').open=true;$('#cmsg').textContent='أول خطوة: الصق مفتاح API من الأسفل.'}
 renderChans();
 
-if(IN_APP){const a=$('#acct');if(a)a.classList.add('hide')}
-window.calmBack=()=>{
-  if(!$('#local').classList.contains('hide')){$('#lback').click();return true}
+if(/CalmApp\//.test(navigator.userAgent)){const a=$('#acct');if(a)a.classList.add('hide')}
+function closeTop(){
+  if(!$('#local').classList.contains('hide')){closeLocal();return true}
   if(!$('#view').classList.contains('hide')){back();return true}
-  if(!$('#cv').classList.contains('hide')){$('#cback').click();return true}
+  if(editKey){closeEditDone();return true}
+  if(!$('#cv').classList.contains('hide')){closeChan();return true}
+  return false;
+}
+addEventListener('popstate',()=>{if(navDepth>0)navDepth--;closeTop()});
+window.calmBack=()=>{
+  if(closeTop())return true;
   if(!$('#tab-main').classList.contains('hide'))return false;
   tab('main');return true;
 };
