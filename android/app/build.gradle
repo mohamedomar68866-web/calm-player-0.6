@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+def run = System.getenv('GITHUB_RUN_NUMBER') ?: '1'
+
+android {
+    namespace 'io.github.calmplayer'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.mohamedomar68866.calmplayer'
+        minSdk 24
+        targetSdk 34
+        versionCode Integer.parseInt(run)
+        versionName "1.${run}"
+    }
+    signingConfigs {
+        release {
+            storeFile file('../calm.keystore')
+            storePassword 'calmplayer'
+            keyAlias 'calm'
+            keyPassword 'calmplayer'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
