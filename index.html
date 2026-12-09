@@ -108,6 +108,9 @@ form{margin-top:min(8vh,48px)}
   #edit li .mv{grid-area:mv;justify-self:start}
   #edit li .del{grid-area:del;margin:0!important}
 }
+#picklist li{align-items:center}
+#picklist .add{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer;font-size:18px}
+#picklist .add[disabled]{color:var(--acc);border-color:var(--acc)}
 </style>
 </head>
 <body>
@@ -162,6 +165,11 @@ form{margin-top:min(8vh,48px)}
     <div id="hbox" class="ask" style="border:1px solid var(--line);border-radius:6px;margin-bottom:16px"></div>
     <div class="row"><label class="go" for="addf" style="text-align:center;font-size:17px">إضافة ملف من الجهاز</label></div>
     <input id="addf" type="file" accept="audio/*,video/*,.mp3,.mp4,.m4a,.webm" multiple class="vh">
+    <div id="pick" class="hide" style="margin-top:14px;border:1px solid var(--line);border-radius:6px;padding:10px 12px">
+      <div class="row" style="align-items:center"><strong style="flex:1">اختار من ملفات الموبايل</strong><button class="ghost" id="pickx" type="button" style="padding:8px 16px">تم</button></div>
+      <p id="pickmsg" class="mut"></p>
+      <ul id="picklist"></ul>
+    </div>
     <p id="omsg" class="mut"></p>
     <ul id="olist"></ul>
     <p id="ospace" class="mut" style="font-size:14px"></p>
@@ -612,11 +620,16 @@ async function renderOff(){
   list.sort((a,b)=>b.added-a.added);
   const thumbs={};
   for(const m of list){if(m.thumb){try{const b=await getBlob(m.id);if(b&&b.thumb){const u=URL.createObjectURL(b.thumb);urls.push(u);thumbs[m.id]=u}}catch(e){}}}
-  $('#olist').innerHTML=list.length?list.map(m=>{
+  const lk=NATIVE()?Object.values(links).sort((a,b)=>b.added-a.added):[];
+  let st={};if(lk.length){try{st=await native('localStatus',{ids:lk.map(x=>x.id)})}catch(e){}}
+  const lkHtml=lk.map(x=>{const s1=st[x.id]||{},dur=(s1.dur||0)/1000,t=(s1.pos||0)/1000,pct=dur?Math.min(100,t/dur*100|0):0;
+    return `<li data-l="${esc(x.id)}"><button class="item hi"><span class="th" data-th="${esc(x.id)}"><i style="width:${s1.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(x.name)}</span><span class="m"><span class="tag">${x.kind==='audio'?'صوت':'فيديو'}</span>${s1.exists===false?'الملف اتمسح أو اتنقل':mb(x.size||0)+(dur?' · '+(s1.done?'خلصت':t?'وقفت عند '+fmt(t)+' من '+fmt(dur):fmt(dur)):'')}</span></span></button><button class="del" aria-label="شيل من ملفاتي">×</button></li>`}).join('');
+  $('#olist').innerHTML=lkHtml+(list.length?list.map(m=>{
     const src=thumbs[m.id]||(m.vid?'https://i.ytimg.com/vi/'+m.vid+'/mqdefault.jpg':'');
     const pct=m.dur?Math.min(100,m.t/m.dur*100|0):0;
     return `<li data-k="${esc(m.id)}"><button class="item hi"><span class="th">${src?`<img src="${esc(src)}" alt="" onerror="this.style.visibility='hidden'">`:''}<i style="width:${m.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(m.title)}</span><span class="m"><span class="tag">${m.kind==='audio'?'صوت':'فيديو'}</span>${mb(m.size)}${m.dur?' · '+(m.done?'خلصت':'وقفت عند '+fmt(m.t)+' من '+fmt(m.dur)):''}</span></span></button><button class="del" aria-label="احذف التنزيل">×</button></li>`}).join('')
-    :'<p class="mut">مفيش تنزيلات. حمّل من زرار MP3/MP4 تحت أي فيديو، أو ضيف ملف من جهازك.</p>';
+    :(lk.length?'':'<p class="mut">مفيش ملفات لسه. ضيف ملف صوت أو فيديو من جهازك بالزرار اللي فوق.</p>'));
+  lk.forEach(x=>loadThumb(x.id));
   try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();$('#ospace').textContent='المساحة المستخدمة: '+mb(e.usage||0)+' من حوالي '+mb(e.quota||0)+' متاحة للتطبيق.'}}catch(e){}
 }
 $('#addf').addEventListener('change',async e=>{
@@ -631,7 +644,14 @@ $('#addf').addEventListener('change',async e=>{
 });
 let lcur=null,ltick=null;
 $('#olist').addEventListener('click',async e=>{
-  const li=e.target.closest('li');if(!li)return;const id=li.dataset.k;
+  const li=e.target.closest('li');if(!li)return;
+  if(li.dataset.l){
+    const x=links[li.dataset.l];if(!x)return;
+    if(e.target.closest('.del')){if(confirm('هيتشال من «ملفاتي» بس، والملف نفسه هيفضل على الموبايل.')){delete links[x.id];saveLinks();renderOff()}return}
+    try{await native('localPlay',{id:x.id,title:x.name})}catch(err){$('#omsg').textContent='مقدرتش أفتح الملف. ممكن يكون اتمسح أو اتنقل.'}
+    return;
+  }
+  const id=li.dataset.k;
   if(e.target.closest('.del')){
     if(!confirm('تحذف الملف ده من التنزيلات؟'))return;
     await tx(['meta','blobs'],'readwrite',t=>{t.objectStore('meta').delete(id);t.objectStore('blobs').delete(id)});
@@ -639,6 +659,36 @@ $('#olist').addEventListener('click',async e=>{
   }
   openLocal(id);
 });
+/* ---------- phone files linked in place (app only: no copy, any size) ---------- */
+const LK='calm-local';let links={};try{links=JSON.parse(localStorage.getItem(LK))||{}}catch(e){}
+const saveLinks=()=>{try{localStorage.setItem(LK,JSON.stringify(links))}catch(e){}};
+const thumbCache={};
+async function loadThumb(id){
+  try{
+    if(!(id in thumbCache))thumbCache[id]=await native('thumb',{id});
+    const u=thumbCache[id];if(!u)return;
+    document.querySelectorAll('[data-th="'+id+'"]').forEach(el=>{if(!el.querySelector('img'))el.insertAdjacentHTML('afterbegin','<img src="'+esc(u)+'" alt="">')});
+  }catch(e){}
+}
+async function openPicker2(){
+  $('#pick').classList.remove('hide');$('#picklist').innerHTML='';$('#pickmsg').textContent='بجيب ملفات الموبايل… (لو طلب إذن الوصول للصور والفيديوهات والصوت، اختار سماح)';
+  let items=[];
+  try{items=await native('localList')}catch(e){$('#pickmsg').textContent=String(e.message).includes('denied')?'محتاج إذن الوصول للفيديوهات والصوت عشان أعرض ملفاتك. افتح إعدادات التطبيق وفعّله، وجرب تاني.':'مقدرتش أجيب الملفات.';return}
+  $('#pickmsg').textContent=items.length?'دوس + جنب أي ملف عشان تضيفه. الملف ما بيتنسخش، فمش بياخد مساحة زيادة.':'مفيش فيديوهات أو ملفات صوت على الموبايل.';
+  $('#picklist').innerHTML=items.map(x=>`<li data-p="${esc(x.id)}"><span class="th sm" data-th="${esc(x.id)}"></span><span class="tx" style="flex:1;min-width:0;padding:8px 10px"><span class="t" style="white-space:normal">${esc(x.name)}</span><span class="m"><span class="tag">${x.kind==='audio'?'صوت':'فيديو'}</span>${mb(x.size||0)}${x.dur?' · '+fmt(x.dur/1000):''}</span></span><button class="add" ${links[x.id]?'disabled':''} aria-label="أضف">${links[x.id]?'✓':'+'}</button></li>`).join('');
+  window.__pickItems={};items.forEach(x=>window.__pickItems[x.id]=x);
+  items.slice(0,40).forEach(x=>loadThumb(x.id));
+}
+$('#picklist').addEventListener('click',e=>{
+  const b=e.target.closest('.add');if(!b||b.disabled)return;
+  const id=b.closest('li').dataset.p,x=(window.__pickItems||{})[id];if(!x)return;
+  links[id]={id,name:x.name.replace(/\.[^.]+$/,''),kind:x.kind,size:x.size,added:Date.now()};saveLinks();
+  b.disabled=true;b.textContent='✓';$('#omsg').textContent='اتضاف «'+links[id].name+'».';
+});
+$('#pickx').onclick=()=>{$('#pick').classList.add('hide');renderOff()};
+document.querySelector('label[for="addf"]').addEventListener('click',e=>{if(NATIVE()){e.preventDefault();openPicker2()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&NATIVE()&&!$('#tab-off').classList.contains('hide'))renderOff()});
+
 async function openLocal(id){
   const m=await getMeta(id),b=await getBlob(id);if(!m||!b)return;
   stop();show('local');
