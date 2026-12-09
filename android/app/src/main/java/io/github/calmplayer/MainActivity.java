@@ -22,6 +22,11 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebResponse;
 
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -81,6 +86,7 @@ public class MainActivity extends Activity {
         session.open(runtime);
         view.setSession(session);
         session.loadUri(startUrl(getIntent()));
+        clearPicked();
     }
 
     static String startUrl(Intent i) {
@@ -262,9 +268,30 @@ public class MainActivity extends Activity {
                     for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
                 } else if (data.getData() != null) uris.add(data.getData());
             }
-            if (uris.isEmpty()) out.complete(p.dismiss());
-            else if (uris.size() == 1) out.complete(p.confirm(this, uris.get(0)));
-            else out.complete(p.confirm(this, uris.toArray(new Uri[0])));
+            if (uris.isEmpty()) { out.complete(p.dismiss()); return; }
+            // the engine can't read Android content:// files directly, so copy them into the app's cache first
+            new Thread(() -> {
+                ArrayList<Uri> files = new ArrayList<>();
+                File dir = new File(getCacheDir(), "picked");
+                dir.mkdirs();
+                for (Uri u : uris) {
+                    try {
+                        File f = new File(dir, System.currentTimeMillis() + "-" + displayName(u));
+                        try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f)) {
+                            if (in == null) continue;
+                            byte[] buf = new byte[262144];
+                            int n;
+                            while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                        }
+                        files.add(Uri.fromFile(f));
+                    } catch (Exception ignored) {}
+                }
+                ui.post(() -> {
+                    if (files.isEmpty()) out.complete(p.dismiss());
+                    else if (files.size() == 1) out.complete(p.confirm(this, files.get(0)));
+                    else out.complete(p.confirm(this, files.toArray(new Uri[0])));
+                });
+            }).start();
             return;
         }
         if (req == SAVE && pendingDownload != null) {
@@ -283,6 +310,26 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(req, res, data);
+    }
+
+    String displayName(Uri u) {
+        String name = null;
+        try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (Exception ignored) {}
+        if (name == null || name.isEmpty()) name = u.getLastPathSegment();
+        if (name == null || name.isEmpty()) name = "file";
+        return name.replaceAll("[\\\\/:*?\"<>|]", "_");
+    }
+
+    /** Remove copies of picked files left from earlier sessions (the page keeps its own copy in its storage). */
+    void clearPicked() {
+        new Thread(() -> {
+            File[] old = new File(getCacheDir(), "picked").listFiles();
+            if (old == null) return;
+            long cutoff = System.currentTimeMillis() - 60L * 60 * 1000;
+            for (File f : old) if (f.lastModified() < cutoff) f.delete();
+        }).start();
     }
 
     static String header(WebResponse r, String name) {
