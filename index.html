@@ -444,7 +444,8 @@ document.querySelector('.dl').addEventListener('click',async e=>{
   bar.classList.add('hide');dlBusy=false;
 });
 
-const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent);
+const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent);
+const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 async function helperUp(){
   try{const c=new AbortController(),t=setTimeout(()=>c.abort(),2500);const r=await fetch(HELPER,{signal:c.signal});clearTimeout(t);const j=await r.json();return !!(j&&j.ok)}catch(e){return false}
 }
@@ -460,6 +461,7 @@ function dlErr(e){
 }
 async function androidShare(id,title,audio){
   const st=$('#dlst'),url='https://www.youtube.com/watch?v='+id;
+  if(window.CalmAndroid){CalmAndroid.share(url);st.innerHTML='اختار <b>Seal</b> أو <b>YTDLnis</b> وحمّل '+(audio?'MP3':'MP4')+'. بعد ما يخلص، ضيف الملف من تبويب «التنزيلات».';return}
   if(navigator.share){
     try{await navigator.share({title:title||'YouTube',url});st.innerHTML='اختار <b>Seal</b> أو <b>YTDLnis</b> من القائمة وحمّل '+(audio?'MP3':'MP4')+'. بعد ما يخلص، ضيف الملف من تبويب «التنزيلات».';return}
     catch(e){if(e&&e.name==='AbortError'){st.textContent='';return}}
@@ -469,7 +471,7 @@ async function androidShare(id,title,audio){
 async function renderHelperBox(){
   const h=$('#hbox');
   if(IS_ANDROID&&!dl.url){
-    h.innerHTML='<span>التحميل على الموبايل: نزّل تطبيق <a href="https://github.com/JunkFood02/Seal/releases" target="_blank" rel="noopener">Seal</a> أو <a href="https://github.com/deniscerri/ytdlnis/releases" target="_blank" rel="noopener">YTDLnis</a> (مفتوحين المصدر) مرة واحدة. بعدها زرار MP3/MP4 تحت الفيديو هيبعت له الرابط، ولما يخلص ضيف الملف من هنا.</span>';return;
+    h.innerHTML=(IN_APP?'':'<span><b>جرّب التطبيق:</b> <a href="'+APK+'">نزّل مشغل هادئ للأندرويد (APK)</a>. بيتحدّث لوحده مع الموقع.</span>')+'<span>التحميل على الموبايل: نزّل تطبيق <a href="https://github.com/JunkFood02/Seal/releases" target="_blank" rel="noopener">Seal</a> أو <a href="https://github.com/deniscerri/ytdlnis/releases" target="_blank" rel="noopener">YTDLnis</a> (مفتوحين المصدر) مرة واحدة. بعدها زرار MP3/MP4 تحت الفيديو هيبعت له الرابط، ولما يخلص ضيف الملف من هنا.</span>';return;
   }
   if(dl.url){h.innerHTML='<span>التحميل شغال من سيرفرك الخاص.</span>';return}
   h.innerHTML='<span class="mut">بتأكد من مساعد التحميل…</span>';
@@ -654,6 +656,14 @@ $('#ksave').onclick=async()=>{
 if(!ck){$('#kset').open=true;$('#cmsg').textContent='أول خطوة: الصق مفتاح API من الأسفل.'}
 renderChans();
 
+if(IN_APP){const a=$('#acct');if(a)a.classList.add('hide')}
+window.calmBack=()=>{
+  if(!$('#local').classList.contains('hide')){$('#lback').click();return true}
+  if(!$('#view').classList.contains('hide')){back();return true}
+  if(!$('#cv').classList.contains('hide')){$('#cback').click();return true}
+  if(!$('#tab-main').classList.contains('hide'))return false;
+  tab('main');return true;
+};
 render();
 const sp=new URLSearchParams(location.search);
 const shared=[sp.get('url'),sp.get('text')].filter(Boolean).join(' ');
