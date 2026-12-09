@@ -92,8 +92,8 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
     <p class="mut">سجّل دخول مرة واحدة بالحساب المشترك في العضوية، وارجع هنا. المشغل جوه التطبيق هيستخدم نفس الحساب. لو فتحت التطبيق متثبت على الموبايل، سجّل من كروم على نفس الموبايل.</p>
     <div class="row"><a class="go" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2F">سجّل دخول يوتيوب</a></div>
   </details>
-  <details id="set"><summary>إعدادات التحميل (اختياري)</summary>
-    <p class="mut">لتفعيل زرّي MP3 وMP4 أدخل عنوان سيرفر Cobalt (مفتوح المصدر) تستضيفه بنفسك. العنوان لازم يبدأ بـ https://</p>
+  <details id="set"><summary>سيرفر تحميل خارجي (متقدم، اختياري)</summary>
+    <p class="mut">مش محتاجه عادي: على الكمبيوتر التحميل بيتم عن طريق «مساعد التحميل» (تبويب التنزيلات). املا ده بس لو عندك سيرفر Cobalt خاص بيك وعايز تستخدمه بداله.</p>
     <input id="dlurl" type="text" placeholder="https://your-server.example.com/" autocomplete="off" spellcheck="false">
     <input id="dlkey" type="password" placeholder="مفتاح API (لو السيرفر يطلبه)" autocomplete="off">
     <div class="row"><button class="go" id="dlsave" type="button">احفظ</button><button class="ghost" id="dlclear" type="button">امسح</button></div>
@@ -122,6 +122,7 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
     </div>
   </div>
   <div id="tab-off" class="hide">
+    <div id="hbox" class="ask" style="border:1px solid var(--line);border-radius:6px;margin-bottom:16px"></div>
     <div class="row"><label class="go" for="addf" style="text-align:center;font-size:17px">إضافة ملف من الجهاز</label></div>
     <input id="addf" type="file" accept="audio/*,video/*,.mp3,.mp4,.m4a,.webm" multiple class="hide">
     <p id="omsg" class="mut"></p>
@@ -313,7 +314,7 @@ function tab(t){
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
   ['main','hist','saved','chan','off'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==t));
   if(t==='saved')closeEdit();
-  if(t==='off')renderOff();
+  if(t==='off'){renderOff();renderHelperBox()}
 }
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)});
 
@@ -410,20 +411,22 @@ let dlBusy=false;
 document.querySelector('.dl').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||dlBusy)return;
   const st=$('#dlst'),bar=$('#dlbar');
-  if(!dl.url){st.textContent='أضف عنوان سيرفر التحميل من «إضافة رابط» ثم «إعدادات التحميل».';return}
   let id=null,title='';try{const d=player.getVideoData();id=d.video_id;title=d.title}catch(_){}
   id=id||(cur&&cur.v);
   if(!id){st.textContent='شغّل الفيديو أولًا.';return}
   const audio=b.dataset.f==='mp3';
-  dlBusy=true;st.textContent='جارٍ التحضير…';
+  const target=dl.url||(IS_ANDROID?null:HELPER);
+  if(!target){await androidShare(id,title,audio);return}
+  if(!dl.url&&!(await helperUp())){st.innerHTML='«مساعد التحميل» مش شغال على الكمبيوتر. شغّل ملف <b>start-helper.bat</b> وجرب تاني. أول مرة؟ شوف تبويب «التنزيلات».';return}
+  dlBusy=true;st.textContent=dl.url?'جارٍ التحضير…':'جارٍ التنزيل على الكمبيوتر… الفيديوهات الطويلة بتاخد وقت.';
   let link=null;
   try{
-    const r=await fetch(dl.url,{method:'POST',headers:Object.assign({'Accept':'application/json','Content-Type':'application/json'},dl.key?{Authorization:'Api-Key '+dl.key}:{}),
+    const r=await fetch(target,{method:'POST',headers:Object.assign({'Accept':'application/json','Content-Type':'application/json'},dl.key?{Authorization:'Api-Key '+dl.key}:{}),
       body:JSON.stringify({url:'https://www.youtube.com/watch?v='+id,downloadMode:audio?'audio':'auto',audioFormat:'mp3',videoQuality:'720'})});
     const j=await r.json();
-    if(j.status!=='tunnel'&&j.status!=='redirect'){st.textContent='رفض السيرفر الطلب'+(j.error&&j.error.code?' ('+j.error.code+')':'')+'.';dlBusy=false;return}
+    if(j.status!=='tunnel'&&j.status!=='redirect'){st.textContent=dlErr(j.error);dlBusy=false;return}
     link=j.url;
-  }catch(err){st.textContent='تعذر الاتصال بالسيرفر. تأكد من العنوان، ومن أنه يسمح بالطلبات من موقعك (CORS).';dlBusy=false;return}
+  }catch(err){st.textContent=dl.url?'تعذر الاتصال بالسيرفر. تأكد من العنوان، ومن أنه يسمح بالطلبات من موقعك (CORS).':'تعذر الوصول لمساعد التحميل. لو كروم سألك «السماح بالوصول للتطبيقات على الجهاز» اختار سماح، وجرب تاني.';dlBusy=false;return}
   try{
     st.textContent='جارٍ التنزيل…';bar.classList.remove('hide');bar.firstChild.style.width='0';
     const r=await fetch(link);if(!r.ok)throw new Error('http');
@@ -431,6 +434,7 @@ document.querySelector('.dl').addEventListener('click',async e=>{
     for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;
       st.textContent='جارٍ التنزيل… '+mb(got)+(total?' من '+mb(total):'');if(total)bar.firstChild.style.width=(got/total*100)+'%'}
     const blob=new Blob(parts,{type:r.headers.get('content-type')||(audio?'audio/mpeg':'video/mp4')});
+    if(!title){title=titles[id]||'';if(!title){try{const o=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id));if(o.ok)title=(await o.json()).title}catch(e){}}}
     await addOffline({blob,title:title||'بدون عنوان',vid:id,kind:audio?'audio':'video'});
     st.textContent='اتحفظ في «التنزيلات» ويشتغل من غير نت.';
   }catch(err){
@@ -439,6 +443,41 @@ document.querySelector('.dl').addEventListener('click',async e=>{
   }
   bar.classList.add('hide');dlBusy=false;
 });
+
+const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent);
+async function helperUp(){
+  try{const c=new AbortController(),t=setTimeout(()=>c.abort(),2500);const r=await fetch(HELPER,{signal:c.signal});clearTimeout(t);const j=await r.json();return !!(j&&j.ok)}catch(e){return false}
+}
+function dlErr(e){
+  const c=e&&e.code||'';
+  const m={'error.helper.bot':'يوتيوب طلب تأكيد إنك مش روبوت. حدّث المساعد (اقفله وافتحه تاني) وجرب بعد شوية.',
+    'error.helper.members':'ده فيديو للأعضاء أو مدفوع، والتطبيق مش بيحمّل النوع ده.',
+    'error.helper.unavailable':'الفيديو خاص أو مش متاح.',
+    'error.helper.link':'الرابط مش رابط فيديو يوتيوب.',
+    'error.helper.origin':'المساعد رفض الطلب لأنه مش جاي من التطبيق.',
+    'error.helper.ytdlp':'التحميل فشل على الكمبيوتر. اقفل المساعد وافتحه تاني عشان يتحدّث، وجرب.'};
+  return m[c]||('رفض السيرفر الطلب'+(c?' ('+c+')':'')+'.');
+}
+async function androidShare(id,title,audio){
+  const st=$('#dlst'),url='https://www.youtube.com/watch?v='+id;
+  if(navigator.share){
+    try{await navigator.share({title:title||'YouTube',url});st.innerHTML='اختار <b>Seal</b> أو <b>YTDLnis</b> من القائمة وحمّل '+(audio?'MP3':'MP4')+'. بعد ما يخلص، ضيف الملف من تبويب «التنزيلات».';return}
+    catch(e){if(e&&e.name==='AbortError'){st.textContent='';return}}
+  }
+  try{await navigator.clipboard.writeText(url);st.textContent='اتنسخ الرابط. افتح Seal أو YTDLnis والصقه هناك.'}catch(e){st.textContent=url}
+}
+async function renderHelperBox(){
+  const h=$('#hbox');
+  if(IS_ANDROID&&!dl.url){
+    h.innerHTML='<span>التحميل على الموبايل: نزّل تطبيق <a href="https://github.com/JunkFood02/Seal/releases" target="_blank" rel="noopener">Seal</a> أو <a href="https://github.com/deniscerri/ytdlnis/releases" target="_blank" rel="noopener">YTDLnis</a> (مفتوحين المصدر) مرة واحدة. بعدها زرار MP3/MP4 تحت الفيديو هيبعت له الرابط، ولما يخلص ضيف الملف من هنا.</span>';return;
+  }
+  if(dl.url){h.innerHTML='<span>التحميل شغال من سيرفرك الخاص.</span>';return}
+  h.innerHTML='<span class="mut">بتأكد من مساعد التحميل…</span>';
+  const up=await helperUp();
+  h.innerHTML=up?'<span>✓ مساعد التحميل شغال على الكمبيوتر. زرار MP3/MP4 تحت أي فيديو هيحفظ الملف هنا.</span>'
+    :'<span><b>عشان التحميل يشتغل على الكمبيوتر:</b> نزّل <a href="helper/calm-helper.zip" download>مساعد التحميل</a>، فك الضغط، ودوس مرتين على <b>start-helper.bat</b> وسيب الشباك مفتوح. أول مرة بينزّل أدواته (حوالي 150 ميجا). لو ويندوز حذّرك اختار «More info» ثم «Run anyway».</span><button class="ghost" id="hre" type="button" style="padding:8px 16px">اتأكد تاني</button>';
+  const b=$('#hre');if(b)b.onclick=renderHelperBox;
+}
 
 /* ---------- offline library ---------- */
 const mb=n=>(n/1048576).toFixed(n<10485760?1:0)+' MB';
