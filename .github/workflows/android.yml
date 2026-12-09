@@ -35,7 +35,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
       - name: Build APK
         env:
@@ -43,7 +43,10 @@ jobs:
         run: gradle -p android assembleRelease --no-daemon
 
       - name: Name the APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk calm-player.apk
+        run: |
+          ls android/app/build/outputs/apk/release/
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk calm-player.apk
+          cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk calm-player-armv7.apk
 
       - name: Publish to the "app" release
         uses: softprops/action-gh-release@v2
@@ -51,7 +54,9 @@ jobs:
           tag_name: app-latest
           name: Calm Player for Android
           body: |
-            Download calm-player.apk and open it on your phone to install or update.
+            Download calm-player.apk and open it on your phone to install or update (calm-player-armv7.apk is only for very old 32-bit phones).
             Build ${{ github.run_number }}.
-          files: calm-player.apk
+          files: |
+            calm-player.apk
+            calm-player-armv7.apk
           make_latest: true
