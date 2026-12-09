@@ -17,12 +17,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check signing key
+      - name: Signing key from secrets
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+          PW: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          if [ ! -f android/calm.keystore ]; then
-            echo "::error::android/calm.keystore is missing. Upload it to the android folder, then this build runs again by itself."
+          if [ -z "$KS" ] || [ -z "$PW" ]; then
+            echo "::error::Add the KEYSTORE_B64 and KEYSTORE_PASSWORD secrets (Settings > Secrets and variables > Actions), then run this workflow again."
             exit 1
           fi
+          echo "$KS" | base64 -d > android/release.keystore
 
       - uses: actions/setup-java@v4
         with:
@@ -34,6 +38,8 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle -p android assembleRelease --no-daemon
 
       - name: Name the APK
