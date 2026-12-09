@@ -64,6 +64,10 @@ public class MainActivity extends Activity {
                     .aboutConfigEnabled(false)
                     .build();
             runtime = GeckoRuntime.create(getApplicationContext(), settings);
+            // built-in helper: reads public channel pages from YouTube for Calm Player (no API key needed)
+            runtime.getWebExtensionController()
+                    .ensureBuiltIn("resource://android/assets/calmext/", "calm@calmplayer")
+                    .accept(ext -> {}, e -> {});
         }
 
         session = new GeckoSession(new GeckoSessionSettings.Builder()
@@ -111,9 +115,13 @@ public class MainActivity extends Activity {
         public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
             if (allowed(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
             Uri x = Uri.parse(r.uri);
-            if (x.getHost() != null && isYouTube(x.getHost().toLowerCase())) {
-                // e.g. the end of Google sign-in sends you to youtube.com: go back to Calm Player instead
+            String h = x.getHost() == null ? "" : x.getHost().toLowerCase();
+            if (isYouTube(h) || h.endsWith(".youtube.com") || h.equals("youtu.be")) {
+                // never open YouTube itself; e.g. the end of Google sign-in lands here: go back to Calm Player
                 ui.post(() -> s.loadUri(HOME));
+            } else if ("https".equals(x.getScheme()) && r.isDirectNavigation == false) {
+                // a normal link on the page (privacy terms, report a problem): open it outside the app
+                ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, x)); } catch (Exception ignored) {} });
             }
             return GeckoResult.fromValue(AllowOrDeny.DENY);
         }
@@ -125,8 +133,16 @@ public class MainActivity extends Activity {
 
         @Override
         public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
-            if (allowed(uri)) ui.post(() -> s.loadUri(uri)); // open sign-in in the same screen
-            return null; // never open new windows
+            if (allowed(uri)) {
+                ui.post(() -> s.loadUri(uri)); // open sign-in in the same screen
+            } else {
+                Uri x = Uri.parse(uri);
+                String h = x.getHost() == null ? "" : x.getHost().toLowerCase();
+                if ("https".equals(x.getScheme()) && !isYouTube(h) && !h.endsWith(".youtube.com") && !h.equals("youtu.be")) {
+                    ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, x)); } catch (Exception ignored) {} });
+                }
+            }
+            return null; // never open new windows inside the app
         }
 
         @Override
