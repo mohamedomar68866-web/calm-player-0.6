@@ -22,7 +22,19 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebResponse;
 
+import android.content.ContentUris;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.os.Build;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.util.Size;
+import java.io.ByteArrayOutputStream;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.mozilla.geckoview.WebExtension;
 import android.provider.OpenableColumns;
 
 import java.io.File;
@@ -41,6 +53,10 @@ public class MainActivity extends Activity {
     static final String HOME = "https://mohamedomar68866-web.github.io/calm-player-0.6/";
     static final int PICK = 1, SAVE = 2;
     static GeckoRuntime runtime;
+    static WebExtension calmExt;
+    static MainActivity current;
+    static final int PERM = 7;
+    java.util.function.Consumer<Boolean> pendingPerm;
 
     final Handler ui = new Handler(Looper.getMainLooper());
     GeckoView view;
@@ -72,9 +88,10 @@ public class MainActivity extends Activity {
             // built-in helper: reads public channel pages from YouTube for Calm Player (no API key needed)
             runtime.getWebExtensionController()
                     .ensureBuiltIn("resource://android/assets/calmext/", "calm@calmplayer")
-                    .accept(ext -> {}, e -> {});
+                    .accept(ext -> { calmExt = ext; if (ext != null) ext.setMessageDelegate(new Native(), "calm"); }, e -> {});
         }
 
+        current = this;
         session = new GeckoSession(new GeckoSessionSettings.Builder()
                 .usePrivateMode(false)
                 .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
@@ -312,6 +329,148 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
     }
 
+    /** Requests from the page (through the built-in helper) that need the phone itself. */
+    static class Native implements WebExtension.MessageDelegate {
+        @Override
+        public GeckoResult<Object> onMessage(String nativeApp, Object message, WebExtension.MessageSender sender) {
+            MainActivity a = current;
+            if (a == null || !(message instanceof JSONObject)) return GeckoResult.fromException(new Exception("noapp"));
+            JSONObject m = (JSONObject) message;
+            String op = m.optString("op");
+            JSONObject args = m.optJSONObject("args");
+            if (args == null) args = new JSONObject();
+            final JSONObject ar = args;
+            GeckoResult<Object> res = new GeckoResult<>();
+            switch (op) {
+                case "localList":
+                    a.withMediaPermission(ok -> {
+                        if (!ok) { res.completeExceptionally(new Exception("denied")); return; }
+                        new Thread(() -> { try { res.complete(a.queryMedia()); } catch (Exception e) { res.completeExceptionally(e); } }).start();
+                    });
+                    return res;
+                case "localStatus":
+                    new Thread(() -> { try { res.complete(a.status(ar.optJSONArray("ids"))); } catch (Exception e) { res.completeExceptionally(e); } }).start();
+                    return res;
+                case "thumb":
+                    new Thread(() -> res.complete(a.thumb(ar.optString("id")))).start();
+                    return res;
+                case "localPlay": {
+                    Uri u = mediaUri(ar.optString("id"));
+                    if (u == null) return GeckoResult.fromException(new Exception("badid"));
+                    android.content.Intent i = new android.content.Intent(a, PlayerActivity.class);
+                    i.setData(u);
+                    i.putExtra("id", ar.optString("id"));
+                    i.putExtra("title", ar.optString("title"));
+                    a.startActivity(i);
+                    return GeckoResult.fromValue(Boolean.TRUE);
+                }
+                default:
+                    return GeckoResult.fromException(new Exception("unknown"));
+            }
+        }
+    }
+
+    /** "v123" = video 123, "a45" = audio 45 in the phone's media library. */
+    static Uri mediaUri(String id) {
+        if (id == null || id.length() < 2) return null;
+        long n;
+        try { n = Long.parseLong(id.substring(1)); } catch (Exception e) { return null; }
+        if (id.charAt(0) == 'v') return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, n);
+        if (id.charAt(0) == 'a') return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, n);
+        return null;
+    }
+
+    String[] mediaPermissions() {
+        if (Build.VERSION.SDK_INT >= 34) return new String[]{"android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"};
+        if (Build.VERSION.SDK_INT >= 33) return new String[]{"android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO"};
+        return new String[]{"android.permission.READ_EXTERNAL_STORAGE"};
+    }
+
+    boolean hasMediaPermission() {
+        for (String p : mediaPermissions()) if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true;
+        return false;
+    }
+
+    void withMediaPermission(java.util.function.Consumer<Boolean> cb) {
+        ui.post(() -> {
+            if (hasMediaPermission()) { cb.accept(true); return; }
+            pendingPerm = cb;
+            requestPermissions(mediaPermissions(), PERM);
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        if (req == PERM && pendingPerm != null) {
+            java.util.function.Consumer<Boolean> cb = pendingPerm;
+            pendingPerm = null;
+            cb.accept(hasMediaPermission());
+        }
+    }
+
+    JSONArray queryMedia() throws Exception {
+        ArrayList<JSONObject> all = new ArrayList<>();
+        addMedia(all, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "v");
+        addMedia(all, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "a");
+        all.sort((x, y) -> Long.compare(y.optLong("date"), x.optLong("date")));
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < all.size() && i < 600; i++) out.put(all.get(i));
+        return out;
+    }
+
+    void addMedia(ArrayList<JSONObject> out, Uri base, String prefix) throws Exception {
+        String[] cols = {"_id", "_display_name", "_size", "duration", "date_added"};
+        try (Cursor c = getContentResolver().query(base, cols, null, null, "date_added DESC")) {
+            if (c == null) return;
+            int n = 0;
+            while (c.moveToNext() && n++ < 600) {
+                JSONObject o = new JSONObject();
+                o.put("id", prefix + c.getLong(0));
+                o.put("name", c.getString(1) == null ? "file" : c.getString(1));
+                o.put("size", c.getLong(2));
+                o.put("dur", c.getLong(3));
+                o.put("date", c.getLong(4));
+                o.put("kind", prefix.equals("v") ? "video" : "audio");
+                out.add(o);
+            }
+        }
+    }
+
+    JSONObject status(JSONArray ids) throws Exception {
+        JSONObject out = new JSONObject();
+        if (ids == null) return out;
+        SharedPreferences p = getSharedPreferences("positions", MODE_PRIVATE);
+        for (int i = 0; i < ids.length() && i < 2000; i++) {
+            String id = ids.optString(i);
+            Uri u = mediaUri(id);
+            if (u == null) continue;
+            boolean exists;
+            try (Cursor c = getContentResolver().query(u, new String[]{"_id"}, null, null, null)) { exists = c != null && c.getCount() > 0; }
+            catch (Exception e) { exists = true; }
+            JSONObject o = new JSONObject();
+            o.put("exists", exists);
+            o.put("pos", p.getLong(id + "_pos", 0));
+            o.put("dur", p.getLong(id + "_dur", 0));
+            o.put("done", p.getBoolean(id + "_done", false));
+            out.put(id, o);
+        }
+        return out;
+    }
+
+    String thumb(String id) {
+        Uri u = mediaUri(id);
+        if (u == null || Build.VERSION.SDK_INT < 29) return "";
+        try {
+            Bitmap b = getContentResolver().loadThumbnail(u, new Size(320, 180), null);
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, 70, o);
+            return "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     String displayName(Uri u) {
         String name = null;
         try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
@@ -350,6 +509,12 @@ public class MainActivity extends Activity {
 
     static void closeQuietly(InputStream in) {
         try { if (in != null) in.close(); } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (current == this) current = null;
+        super.onDestroy();
     }
 
     @Override
