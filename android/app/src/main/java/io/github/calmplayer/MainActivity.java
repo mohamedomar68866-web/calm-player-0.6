@@ -17,10 +17,14 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
     static final String HOME = "https://mohamedomar68866-web.github.io/calm-player-0.6/";
     static final int PICK = 1;
+    static final int SAVE = 2;
+    String pendingSave;
 
     WebView web;
     FrameLayout root;
@@ -67,8 +71,12 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*"});
-                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                java.util.ArrayList<String> media = new java.util.ArrayList<>();
+                for (String t : p.getAcceptTypes()) {
+                    if (t != null && (t.startsWith("audio/") || t.startsWith("video/"))) media.add(t);
+                }
+                if (!media.isEmpty()) i.putExtra(Intent.EXTRA_MIME_TYPES, media.toArray(new String[0]));
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try {
                     startActivityForResult(Intent.createChooser(i, null), PICK);
                 } catch (Exception e) {
@@ -122,6 +130,20 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == SAVE) {
+            String text = pendingSave;
+            pendingSave = null;
+            boolean ok = false;
+            if (res == RESULT_OK && data != null && data.getData() != null && text != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    out.write(text.getBytes(StandardCharsets.UTF_8));
+                    ok = true;
+                } catch (Exception ignored) {}
+            }
+            String msg = ok ? "اتحفظت النسخة الاحتياطية." : "ما اتحفظتش النسخة.";
+            web.evaluateJavascript("(function(){var m=document.getElementById('bmsg');if(m)m.textContent=" + org.json.JSONObject.quote(msg) + ";})()", null);
+            return;
+        }
         if (req != PICK || fileCb == null) { super.onActivityResult(req, res, data); return; }
         Uri[] out = null;
         if (res == RESULT_OK && data != null) {
@@ -155,16 +177,19 @@ public class MainActivity extends Activity {
 
     class Bridge {
         @JavascriptInterface
-        public void share(String url) {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_TEXT, url);
+        public void saveFile(String name, String text) {
+            if (text == null || text.length() > 20_000_000) return;
             runOnUiThread(() -> {
-                try { startActivity(Intent.createChooser(i, "حمّل بـ Seal أو YTDLnis")); } catch (Exception ignored) {}
+                pendingSave = text;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/json");
+                i.putExtra(Intent.EXTRA_TITLE, name == null ? "calm-player-backup.json" : name.replaceAll("[^\\w.-]", "_"));
+                try { startActivityForResult(i, SAVE); } catch (Exception e) { pendingSave = null; }
             });
         }
 
         @JavascriptInterface
-        public int version() { return 1; }
+        public int version() { return 2; }
     }
 }
