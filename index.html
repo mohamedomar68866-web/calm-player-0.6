@@ -77,9 +77,8 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
 .bar2 i{display:block;height:100%;background:var(--acc);width:0}
 .tag{font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 6px;margin-inline-end:6px}
 #acct{margin-top:34px}#acct summary{cursor:pointer;color:var(--mut)}
-.tabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.tabs::-webkit-scrollbar{display:none}
-.tabs button{flex:1 0 auto;white-space:nowrap;min-height:48px;padding:12px}
+.tabs{flex-wrap:wrap;gap:0 4px}
+.tabs button{flex:1 0 auto;white-space:nowrap;min-height:44px;padding:10px 8px}
 .del{min-width:44px;min-height:44px}
 details{margin-top:28px}
 details summary{min-height:44px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--mut)}
@@ -497,7 +496,7 @@ $('#edit').addEventListener('click',e=>{
 });
 
 const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.1.0';
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.1.1';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
