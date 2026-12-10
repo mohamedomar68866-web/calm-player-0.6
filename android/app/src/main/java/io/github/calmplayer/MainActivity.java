@@ -2,15 +2,20 @@ package io.github.calmplayer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.net.Uri;
+import android.media.MediaScannerConnection;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.ContentBlocking;
@@ -51,7 +56,7 @@ import java.util.Map;
  */
 public class MainActivity extends Activity {
     static final String HOME = "https://mohamedomar68866-web.github.io/calm-player-0.6/";
-    static final int PICK = 1, SAVE = 2;
+    static final int PICK = 1;
     static GeckoRuntime runtime;
     static WebExtension calmExt;
     static MainActivity current;
@@ -65,7 +70,6 @@ public class MainActivity extends Activity {
 
     GeckoSession.PromptDelegate.FilePrompt pendingFile;
     GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult;
-    WebResponse pendingDownload;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -104,6 +108,7 @@ public class MainActivity extends Activity {
         view.setSession(session);
         session.loadUri(startUrl(getIntent()));
         clearPicked();
+        new Thread(() -> Dl.cleanTemp(getApplicationContext())).start(); // parts left by downloads the system killed
     }
 
     static String startUrl(Intent i) {
@@ -141,6 +146,31 @@ public class MainActivity extends Activity {
         return h.equals("youtube.com") || h.equals("www.youtube.com") || h.equals("m.youtube.com");
     }
 
+    static final String[] YT_PAGES = {"/results", "/feed", "/watch", "/shorts", "/playlist", "/channel",
+            "/c/", "/user/", "/@", "/hashtag", "/gaming", "/premium"};
+
+    /** YouTube's own browsing pages (home, search, watch, channels ...), which must never show, not even inside a frame. */
+    static boolean youTubePage(String u) {
+        if (u == null) return false;
+        Uri x = Uri.parse(u);
+        String h = x.getHost();
+        if (h == null) return false;
+        h = h.toLowerCase();
+        if (!isYouTube(h) && !h.equals("youtube-nocookie.com") && !h.equals("www.youtube-nocookie.com")) return false;
+        String p = x.getPath() == null ? "" : x.getPath().toLowerCase();
+        if (p.isEmpty() || p.equals("/")) return true;
+        for (String page : YT_PAGES) if (p.startsWith(page)) return true;
+        return false;
+    }
+
+    void outsideBlocked() {
+        ui.post(() -> Toast.makeText(getApplicationContext(), "اللينك ده بيفتح برّه التطبيق، فاتقفل.", Toast.LENGTH_SHORT).show());
+    }
+
+    void closeSession(GeckoSession s) {
+        if (s != null && s.isOpen()) s.close();
+    }
+
     class Nav implements GeckoSession.NavigationDelegate {
         @Override
         public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
@@ -151,8 +181,8 @@ public class MainActivity extends Activity {
                 // never open YouTube itself; e.g. the end of Google sign-in lands here: go back to Calm Player
                 ui.post(() -> s.loadUri(HOME));
             } else if ("https".equals(x.getScheme()) && !r.isDirectNavigation && !r.isRedirect) {
-                // a normal link on the page (privacy terms, report a problem): open it outside the app
-                ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, x)); } catch (Exception ignored) {} });
+                // a normal link on the page to another site: other apps are blocked on her phone, so just say so
+                outsideBlocked();
             }
             else android.util.Log.w("CalmNav", "blocked " + r.uri);
             return GeckoResult.fromValue(AllowOrDeny.DENY);
@@ -160,7 +190,12 @@ public class MainActivity extends Activity {
 
         @Override
         public GeckoResult<AllowOrDeny> onSubframeLoadRequest(GeckoSession s, LoadRequest r) {
-            return GeckoResult.fromValue(AllowOrDeny.ALLOW); // the embedded YouTube player lives in a frame
+            // the embedded YouTube player lives in a frame (/embed/...), but YouTube's own pages may not
+            if (youTubePage(r.uri)) {
+                android.util.Log.w("CalmNav", "blocked frame " + r.uri);
+                return GeckoResult.fromValue(AllowOrDeny.DENY);
+            }
+            return GeckoResult.fromValue(AllowOrDeny.ALLOW);
         }
 
         @Override
@@ -171,7 +206,7 @@ public class MainActivity extends Activity {
                 Uri x = Uri.parse(uri);
                 String h = x.getHost() == null ? "" : x.getHost().toLowerCase();
                 if ("https".equals(x.getScheme()) && !isYouTube(h) && !h.endsWith(".youtube.com") && !h.equals("youtu.be")) {
-                    ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, x)); } catch (Exception ignored) {} });
+                    outsideBlocked();
                 }
             }
             return null; // never open new windows inside the app
@@ -199,26 +234,27 @@ public class MainActivity extends Activity {
 
         @Override
         public void onExternalResponse(GeckoSession s, WebResponse r) {
-            // a download, e.g. the backup file: ask where to save it
-            if (pendingDownload != null) closeQuietly(pendingDownload.body);
-            pendingDownload = r;
+            // a download, e.g. the backup file: save it straight into Download/Calm Player (no other app opens)
+            if (r.body == null) return;
             String type = header(r, "Content-Type");
             if (type == null || type.isEmpty()) type = "application/octet-stream";
             type = type.split(";")[0].trim();
             String name = fileName(header(r, "Content-Disposition"));
             if (name == null) name = type.contains("json") ? "calm-player-backup.json" : "calm-player-file";
-            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType(type);
-            i.putExtra(Intent.EXTRA_TITLE, name);
-            try { startActivityForResult(i, SAVE); } catch (Exception e) { closeQuietly(r.body); pendingDownload = null; }
+            final String mime = type, file = name;
+            if (Build.VERSION.SDK_INT >= 29) { saveDownload(r.body, file, mime); return; }
+            // Android 8-9 need the storage permission to write into Download
+            withMediaPermission(ok -> {
+                if (ok) saveDownload(r.body, file, mime);
+                else { closeQuietly(r.body); savedToast(false); }
+            });
         }
 
         @Override
-        public void onCrash(GeckoSession s) { recreate(); }
+        public void onCrash(GeckoSession s) { closeSession(s); recreate(); }
 
         @Override
-        public void onKill(GeckoSession s) { recreate(); }
+        public void onKill(GeckoSession s) { closeSession(s); recreate(); }
     }
 
     class Prompts implements GeckoSession.PromptDelegate {
@@ -320,22 +356,59 @@ public class MainActivity extends Activity {
             }).start();
             return;
         }
-        if (req == SAVE && pendingDownload != null) {
-            WebResponse r = pendingDownload;
-            pendingDownload = null;
-            if (res != RESULT_OK || data == null || data.getData() == null) { closeQuietly(r.body); return; }
-            Uri target = data.getData();
-            new Thread(() -> {
-                try (InputStream in = r.body; OutputStream out = getContentResolver().openOutputStream(target)) {
-                    if (in == null || out == null) return;
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                } catch (Exception ignored) {}
-            }).start();
-            return;
-        }
         super.onActivityResult(req, res, data);
+    }
+
+    /** Writes a download (the backup file) into Download/Calm Player, then says so. */
+    void saveDownload(InputStream body, String name, String mime) {
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentResolver cr = getContentResolver();
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Calm Player");
+                    v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (u != null) {
+                        try (OutputStream out = cr.openOutputStream(u)) {
+                            if (out != null) { copy(body, out); ok = true; }
+                        } catch (Exception e) { ok = false; }
+                        if (ok) {
+                            ContentValues done = new ContentValues();
+                            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                            cr.update(u, done, null, null);
+                        } else cr.delete(u, null, null);
+                    }
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Calm Player");
+                    dir.mkdirs();
+                    File f = new File(dir, name);
+                    int dot = name.lastIndexOf('.');
+                    String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+                    for (int k = 1; f.exists() && k < 1000; k++) f = new File(dir, base + " (" + k + ")" + ext);
+                    try (OutputStream out = new FileOutputStream(f)) { copy(body, out); ok = true; }
+                    if (ok) MediaScannerConnection.scanFile(getApplicationContext(), new String[]{f.getPath()}, new String[]{mime}, null);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                closeQuietly(body);
+            }
+            savedToast(ok);
+        }).start();
+    }
+
+    void savedToast(boolean ok) {
+        ui.post(() -> Toast.makeText(getApplicationContext(),
+                ok ? "اتحفظت النسخة في Download/Calm Player" : "مقدرتش أحفظ النسخة", Toast.LENGTH_LONG).show());
+    }
+
+    static void copy(InputStream in, OutputStream out) throws java.io.IOException {
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
     }
 
     /** Requests from the page (through the built-in helper) that need the phone itself. */
@@ -376,6 +449,7 @@ public class MainActivity extends Activity {
                 case "dlStart": {
                     // download a public YouTube video to the phone (NewPipe Extractor); members-only can't be fetched
                     String vid = ar.optString("id"), title = ar.optString("title"), key = ar.optString("key"), kind = ar.optString("kind");
+                    DownloadService.askOnce(a); // Android 13+: once, for the progress notification
                     if (Build.VERSION.SDK_INT >= 29) return GeckoResult.fromValue(Dl.start(a, vid, key, kind, title));
                     a.withMediaPermission(ok -> res.complete(Dl.start(a, vid, key, kind, title)));
                     return res;
@@ -392,6 +466,12 @@ public class MainActivity extends Activity {
                     catch (Exception e) { return GeckoResult.fromException(e); }
                 case "dlCancel":
                     Dl.cancel(ar.optString("job"));
+                    return GeckoResult.fromValue(Boolean.TRUE);
+                case "dlDone":
+                    // finished downloads not yet shown by the page (kept across app restarts)
+                    return GeckoResult.fromValue(Dl.doneList(a));
+                case "dlAck":
+                    Dl.ack(a, ar.optJSONArray("jobs"));
                     return GeckoResult.fromValue(Boolean.TRUE);
                 default:
                     return GeckoResult.fromException(new Exception("unknown"));
@@ -544,6 +624,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (current == this) current = null;
+        closeSession(session);
         super.onDestroy();
     }
 

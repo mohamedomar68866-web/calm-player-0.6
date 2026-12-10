@@ -1,6 +1,7 @@
 package io.github.calmplayer;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
@@ -18,23 +19,34 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
 import androidx.media3.ui.PlayerView;
+
+import com.google.common.util.concurrent.ListenableFuture;
 
 /**
  * Plays a phone file in place (any size, no copy) inside Calm Player with ExoPlayer:
  * seek bar, speed, double-tap the sides to jump 10 s, and it remembers where you stopped.
+ * Audio plays through PlaybackService, so it keeps going with the screen off or the app closed;
+ * this screen is then only its remote control.
  */
 public class PlayerActivity extends Activity {
     static final long JUMP = 10_000;
-    ExoPlayer player;
+    /** Opened from the playback notification: show whatever audio is playing now. */
+    static final String ATTACH = "attach";
+    Player player;
     PlayerView view;
     TextView title, hint;
     SharedPreferences prefs;
     String key;
-    boolean ended;
+    boolean ended, audio;
+    ListenableFuture<MediaController> controllerFuture;
+    Player.Listener audioListener;
     final Handler handler = new Handler(Looper.getMainLooper());
     final Runnable tick = new Runnable() {
         @Override public void run() { save(false); handler.postDelayed(this, 5000); }
@@ -46,12 +58,14 @@ public class PlayerActivity extends Activity {
         super.onCreate(state);
         String id = getIntent().getStringExtra("id");
         Uri uri = getIntent().getData();
-        if (id == null || uri == null) { finish(); return; }
+        boolean attach = getIntent().getBooleanExtra(ATTACH, false);
+        if (!attach && (id == null || uri == null)) { finish(); return; }
         key = id;
         prefs = getSharedPreferences("positions", MODE_PRIVATE);
-        boolean audio = id.startsWith("a");
+        audio = attach || id.startsWith("a");
 
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // video keeps the screen on; audio lets it turn off and keeps playing
+        if (!audio) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
@@ -62,7 +76,7 @@ public class PlayerActivity extends Activity {
         view.setShowRewindButton(true);
         view.setShowSubtitleButton(true);
         view.setControllerShowTimeoutMs(3500);
-        view.setKeepScreenOn(true);
+        view.setKeepScreenOn(!audio);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
 
         title = new TextView(this);
@@ -92,12 +106,15 @@ public class PlayerActivity extends Activity {
             view.setControllerShowTimeoutMs(0); // audio: keep the controls on screen
             view.setControllerHideOnTouch(false);
         }
+        setupGestures();
+        if (audio) { connectAudio(id, uri, getIntent().getStringExtra("title")); return; }
 
-        player = new ExoPlayer.Builder(this)
+        ExoPlayer exo = new ExoPlayer.Builder(this)
                 .setSeekBackIncrementMs(JUMP)
                 .setSeekForwardIncrementMs(JUMP)
                 .setHandleAudioBecomingNoisy(true) // pause when headphones are unplugged
                 .build();
+        player = exo;
         view.setPlayer(player);
         player.setMediaItem(MediaItem.fromUri(uri));
         long start = prefs.getLong(key + "_pos", 0);
@@ -119,7 +136,64 @@ public class PlayerActivity extends Activity {
         player.setPlayWhenReady(true);
         player.prepare();
         if (resume) flash("كمّلت من " + time(start));
+        handler.postDelayed(tick, 5000);
+    }
 
+    /** Audio: connect to PlaybackService and play the file there (or just show it if it is already playing). */
+    void connectAudio(String id, Uri uri, String name) {
+        SessionToken token = new SessionToken(this, new ComponentName(this, PlaybackService.class));
+        controllerFuture = new MediaController.Builder(this, token)
+                .setListener(new MediaController.Listener() {
+                    @Override public void onDisconnected(MediaController c) { finish(); }
+                })
+                .buildAsync();
+        controllerFuture.addListener(() -> {
+            if (isFinishing() || isDestroyed()) return; // released in onDestroy
+            MediaController c;
+            try { c = controllerFuture.get(); }
+            catch (Exception e) { failed(); return; }
+            MediaItem cur = c.getCurrentMediaItem();
+            boolean playingThis = cur != null && c.getPlaybackState() != Player.STATE_IDLE && c.getPlaybackState() != Player.STATE_ENDED
+                    && (id == null || id.equals(cur.mediaId));
+            if (id == null && !playingThis) { finish(); return; } // from the notification, but nothing is playing any more
+            player = c;
+            view.setPlayer(c);
+            if (playingThis) {
+                key = cur.mediaId;
+                if (cur.mediaMetadata.title != null) title.setText(cur.mediaMetadata.title);
+                if (id != null) c.play(); // she picked this file again: go on; from the notification: leave it as it is
+            } else {
+                long start = prefs.getLong(key + "_pos", 0);
+                boolean done = prefs.getBoolean(key + "_done", false);
+                long dur = prefs.getLong(key + "_dur", 0);
+                boolean resume = !done && start > 0 && (dur == 0 || start < dur - 3000);
+                MediaItem item = new MediaItem.Builder()
+                        .setMediaId(key)
+                        .setUri(uri)
+                        .setMediaMetadata(new MediaMetadata.Builder().setTitle(name).build())
+                        .build();
+                c.setMediaItem(item, resume ? start : 0);
+                c.setPlayWhenReady(true);
+                c.prepare();
+                if (resume) flash("كمّلت من " + time(start));
+            }
+            audioListener = new Player.Listener() {
+                @Override public void onEvents(Player p, Player.Events ev) {
+                    // finished (the service saves "done"), or the service let go of the file
+                    if (p.getPlaybackState() == Player.STATE_ENDED || p.getMediaItemCount() == 0) finish();
+                }
+                @Override public void onPlayerError(PlaybackException e) { failed(); }
+            };
+            c.addListener(audioListener);
+        }, handler::post);
+    }
+
+    void failed() {
+        Toast.makeText(this, "مقدرتش أشغّل الملف ده", Toast.LENGTH_LONG).show();
+        finish();
+    }
+
+    void setupGestures() {
         // double-tap the left/right side to jump 10 seconds, the middle to pause; single tap shows or hides the controls
         GestureDetector g = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
@@ -127,6 +201,7 @@ public class PlayerActivity extends Activity {
                 return true;
             }
             @Override public boolean onDoubleTap(MotionEvent e) {
+                if (player == null) return true;
                 float x = e.getX(), w = view.getWidth();
                 if (x < w * 0.4f) { player.seekBack(); flash("⏪ 10 ثواني"); }
                 else if (x > w * 0.6f) { player.seekForward(); flash("10 ثواني ⏩"); }
@@ -136,7 +211,6 @@ public class PlayerActivity extends Activity {
         });
         // taps on the video area go to the gestures; the control bar itself still gets its own taps
         view.setOnTouchListener((v, e) -> { g.onTouchEvent(e); return true; });
-        handler.postDelayed(tick, 5000);
     }
 
     void flash(String s) {
@@ -157,8 +231,9 @@ public class PlayerActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
+    /** Video only: audio positions are saved by PlaybackService. */
     void save(boolean done) {
-        if (player == null || prefs == null || ended) return;
+        if (audio || player == null || prefs == null || ended) return;
         long pos = player.getCurrentPosition();
         SharedPreferences.Editor e = prefs.edit();
         if (done) e.putLong(key + "_pos", 0).putBoolean(key + "_done", true);
@@ -169,12 +244,13 @@ public class PlayerActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
-        if (has && key != null && !key.startsWith("a")) immersive();
+        if (has && player != null && !audio) immersive();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (audio) return; // audio keeps playing in the background
         save(false);
         if (player != null) player.pause();
     }
@@ -182,7 +258,13 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (player != null) { save(false); player.release(); player = null; }
+        if (audio) {
+            // only let go of the remote control; the service keeps playing
+            if (player != null && audioListener != null) player.removeListener(audioListener);
+            if (view != null) view.setPlayer(null);
+            player = null;
+            if (controllerFuture != null) MediaController.releaseFuture(controllerFuture);
+        } else if (player != null) { save(false); player.release(); player = null; }
         super.onDestroy();
     }
 }

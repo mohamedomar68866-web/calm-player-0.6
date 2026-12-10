@@ -66,10 +66,10 @@ function channelUrl(input) {
 }
 
 async function handle({ op, args }) {
-  if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb' || op === 'dlStart' || op === 'dlStatus' || op === 'dlCancel' || op === 'dlOptions') {
+  if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb' || op === 'dlStart' || op === 'dlStatus' || op === 'dlCancel' || op === 'dlOptions' || op === 'dlDone' || op === 'dlAck') {
     // handled by the app itself (phone files and the built-in player)
     const r = await browser.runtime.sendNativeMessage('calm', { op, args: args || {} });
-    if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions')) return JSON.parse(r);
+    if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions' || op === 'dlDone')) return JSON.parse(r);
     return r;
   }
 
@@ -87,9 +87,14 @@ async function handle({ op, args }) {
     return { id, name, img };
   }
 
-  if (op === 'channelPlaylists') {
+  if (op === 'channelPlaylists' || op === 'channelCourses') {
+    // the channel's «قوائم التشغيل» or «الدورات التدريبية» tab (courses are playlists too)
     if (!/^UC[\w-]{22}$/.test(args.id || '')) throw new Error('badid');
-    const data = initialData(await getText('https://www.youtube.com/channel/' + args.id + '/playlists'));
+    const tab = op === 'channelCourses' ? '/courses' : '/playlists';
+    let html;
+    try { html = await getText('https://www.youtube.com/channel/' + args.id + tab); }
+    catch (e) { if (op === 'channelCourses') return []; throw e; }
+    const data = initialData(html);
     const out = [], seen = new Set();
     const add = (id, title, thumb, count) => {
       if (id && /^[\w-]{10,}$/.test(id) && !seen.has(id)) { seen.add(id); out.push({ id, title: title || '', thumb: thumb || '', count: count || '' }); }
@@ -98,11 +103,12 @@ async function handle({ op, args }) {
       if (!o || typeof o !== 'object' || d > 40) return;
       if (Array.isArray(o)) { o.forEach((x) => walk(x, d + 1)); return; }
       const l = o.lockupViewModel;
-      if (l && /PLAYLIST|PODCAST/.test(l.contentType || '')) {
+      if (l && /PLAYLIST|PODCAST|COURSE/.test(l.contentType || '')) {
         const md = l.metadata && l.metadata.lockupMetadataViewModel;
         add(l.contentId, text(md && md.title), firstImage(l.contentImage), countText(l.contentImage));
       } else if (typeof o.playlistId === 'string' && (o.title || o.shortBylineText) && !o.videoId) {
-        add(o.playlistId, text(o.title), firstImage(o.thumbnail || o.thumbnailRenderer), text(o.videoCountShortText) || text(o.videoCountText));
+        const n = text(o.videoCountShortText) || text(o.videoCountText) || (o.videoCount ? o.videoCount + ' فيديو' : '');
+        add(o.playlistId, text(o.title), firstImage(o.thumbnail || o.thumbnails || o.thumbnailRenderer), n);
       }
       for (const k in o) walk(o[k], d + 1);
     })(data, 0);

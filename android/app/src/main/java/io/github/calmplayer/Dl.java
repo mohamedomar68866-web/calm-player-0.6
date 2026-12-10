@@ -4,12 +4,14 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.NewPipe;
@@ -51,7 +53,9 @@ public class Dl {
     static class Job {
         volatile String state = "run", err = "", mediaId = "", title = "";
         volatile long got, total;
-        volatile boolean cancel;
+        volatile boolean cancel, refreshed;
+        volatile String id = "", vid = "", kind = "";
+        volatile Opt opt; // replaced once with fresh links if YouTube's expire mid-download
     }
 
     static final Map<String, Job> jobs = new ConcurrentHashMap<>();
@@ -213,6 +217,8 @@ public class Dl {
     static String start(Context ctx, String videoId, String key, String kind, String title) {
         String job = UUID.randomUUID().toString().substring(0, 12);
         Job j = new Job();
+        j.id = job;
+        j.vid = videoId == null ? "" : videoId;
         j.title = title == null ? "" : title;
         jobs.put(job, j);
         Context app = ctx.getApplicationContext();
@@ -230,13 +236,16 @@ public class Dl {
                 }
                 if (pick == null) throw new Fail("nostream");
                 if (j.title.isEmpty() && nameCache.containsKey(videoId)) j.title = nameCache.get(videoId);
-                run(app, j, pick);
+                j.opt = pick;
+                j.kind = pick.kind;
+                run(app, j);
             } catch (Throwable e) {
                 j.err = reason(e);
                 j.state = "err";
                 android.util.Log.w("CalmDl", "download failed", e);
             }
         }, "calm-dl").start();
+        DownloadService.kick(app); // keeps the app alive (and shows progress) while the screen is off
         return job;
     }
 
@@ -255,17 +264,18 @@ public class Dl {
 
     static void cancel(String job) { Job j = jobs.get(job); if (j != null) j.cancel = true; }
 
-    static void run(Context ctx, Job j, Opt opt) {
+    static void run(Context ctx, Job j) {
         Uri item = null;
+        File legacy = null, tmpV = null, tmpA = null;
         try {
-            boolean audio = opt.kind.equals("audio");
-            String url = opt.url, audioUrl = opt.audioUrl, mime = opt.mime, ext = opt.ext;
-            String name = safe(j.title) + ext;
+            Opt opt = j.opt;
+            boolean audio = opt.kind.equals("audio"), joined = opt.audioUrl != null;
+            String mime = opt.mime, ext = opt.ext;
+            checkSpace(ctx, opt.size, joined);
             ContentResolver cr = ctx.getContentResolver();
-            File tmpV = null, tmpA = null;
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, safe(j.title) + ext);
                 v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
                 v.put(MediaStore.MediaColumns.RELATIVE_PATH, (audio ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_MOVIES) + "/Calm Player");
                 v.put(MediaStore.MediaColumns.IS_PENDING, 1);
@@ -273,44 +283,38 @@ public class Dl {
                         : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
                 item = cr.insert(coll, v);
                 if (item == null) throw new Fail("save");
-            }
-            File legacy = null;
-            if (item == null) {
+            } else {
                 File dir = new File(Environment.getExternalStoragePublicDirectory(audio ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_MOVIES), "Calm Player");
                 dir.mkdirs();
-                legacy = new File(dir, name);
+                legacy = unique(dir, safe(j.title), ext);
             }
-            try {
-                if (audioUrl == null) {
-                    try (OutputStream o = item != null ? cr.openOutputStream(item) : new FileOutputStream(legacy)) {
-                        if (o == null) throw new Fail("save");
-                        fetch(url, o, j, 0, 0);
+            if (!joined) {
+                try (OutputStream o = item != null ? cr.openOutputStream(item) : new FileOutputStream(legacy)) {
+                    if (o == null) throw new Fail("save");
+                    fetch(j, false, o, 0, 0);
+                }
+            } else {
+                File tmp = new File(ctx.getCacheDir(), "dl");
+                tmp.mkdirs();
+                tmpV = new File(tmp, "v-" + System.nanoTime() + ".mp4");
+                tmpA = new File(tmp, "a-" + System.nanoTime() + ".m4a");
+                long vLen;
+                try (OutputStream o = new FileOutputStream(tmpV)) { vLen = fetch(j, false, o, 0, 0); }
+                try (OutputStream o = new FileOutputStream(tmpA)) { fetch(j, true, o, vLen, vLen); }
+                if (j.cancel) throw new Fail("cancel");
+                j.state = "run"; // joining picture and sound
+                if (item != null) {
+                    try (android.os.ParcelFileDescriptor fd = cr.openFileDescriptor(item, "rw")) {
+                        if (fd == null) throw new Fail("save");
+                        mux(tmpV, tmpA, fd.getFileDescriptor());
                     }
                 } else {
-                    File tmp = new File(ctx.getCacheDir(), "dl");
-                    tmp.mkdirs();
-                    tmpV = new File(tmp, "v-" + System.nanoTime() + ".mp4");
-                    tmpA = new File(tmp, "a-" + System.nanoTime() + ".m4a");
-                    long vLen;
-                    try (OutputStream o = new FileOutputStream(tmpV)) { vLen = fetch(url, o, j, 0, 0); }
-                    try (OutputStream o = new FileOutputStream(tmpA)) { fetch(audioUrl, o, j, vLen, vLen); }
-                    j.state = "run"; // joining picture and sound
-                    if (item != null) {
-                        try (android.os.ParcelFileDescriptor fd = cr.openFileDescriptor(item, "rw")) {
-                            if (fd == null) throw new Fail("save");
-                            mux(tmpV, tmpA, fd.getFileDescriptor());
-                        }
-                    } else {
-                        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(legacy, "rw")) { mux(tmpV, tmpA, raf.getFD()); }
-                    }
+                    try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(legacy, "rw")) { mux(tmpV, tmpA, raf.getFD()); }
                 }
-            } finally {
-                if (tmpV != null) tmpV.delete();
-                if (tmpA != null) tmpA.delete();
             }
 
             String prefix = audio ? "a" : "v";
-            if (Build.VERSION.SDK_INT >= 29) {
+            if (item != null) {
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 cr.update(item, done, null, null);
@@ -324,48 +328,209 @@ public class Dl {
                 synchronized (lock) { if (res[0] == null) lock.wait(15000); }
                 if (res[0] != null) j.mediaId = prefix + ContentUris.parseId(res[0]);
             }
+            remember(ctx, j);
             j.state = "done";
+            DownloadService.done(ctx, j.id, j.title);
         } catch (Throwable e) {
+            // leave nothing half-written behind: the pending library row, or the partial file on Android 8–9
             if (item != null) try { ctx.getContentResolver().delete(item, null, null); } catch (Exception ignored) {}
+            if (legacy != null) legacy.delete();
             j.err = reason(e);
             j.state = "err";
             android.util.Log.w("CalmDl", "download failed", e);
+        } finally {
+            if (tmpV != null) tmpV.delete();
+            if (tmpA != null) tmpA.delete();
         }
     }
 
-    /** Download url into o in 4 MB pieces (YouTube slows one long request to playback speed). Returns the size. */
-    static long fetch(String url, OutputStream o, Job j, long base, long totalBase) throws Exception {
+    /** Fail("space") early when the phone clearly can't hold the file (joined videos need room for the parts too). */
+    static void checkSpace(Context ctx, long size, boolean joined) throws Fail {
+        if (size <= 0) return;
+        long need = (long) (size * (joined ? 2.2 : 1.1)), free;
+        try { free = new android.os.StatFs(ctx.getCacheDir().getPath()).getAvailableBytes(); } catch (Exception e) { return; }
+        if (free < need) throw new Fail("space");
+    }
+
+    /** "name.mp4", else "name (2).mp4", "name (3).mp4" ... (Android 8–9 writes straight into the public folder). */
+    static File unique(File dir, String base, String ext) {
+        File f = new File(dir, base + ext);
+        for (int i = 2; f.exists() && i < 1000; i++) f = new File(dir, base + " (" + i + ")" + ext);
+        return f;
+    }
+
+    /**
+     * Download the job's picture (or sound, for joined videos) into o in 4 MB pieces (YouTube slows one long request
+     * to playback speed). A dropped connection resumes from where it stopped, up to 4 tries (1, 2, 4, 8 s apart);
+     * an expired link (403) is renewed once per job. Returns the size.
+     */
+    static long fetch(Job j, boolean sound, OutputStream o, long base, long totalBase) throws Exception {
         long pos = 0, total = -1;
+        int tries = 0;
         byte[] buf = new byte[65536];
         while (total < 0 || pos < total) {
             if (j.cancel) throw new Fail("cancel");
-            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(20000);
-            c.setReadTimeout(30000);
-            c.setRequestProperty("User-Agent", UA);
-            c.setRequestProperty("Range", "bytes=" + pos + "-" + (pos + CHUNK - 1));
-            int code = c.getResponseCode();
-            if (code == 403) throw new Fail("blocked");
-            if (code != 206 && code != 200) throw new Fail("http" + code);
-            if (total < 0) {
-                String cr = c.getHeaderField("Content-Range");
-                if (cr != null && cr.contains("/")) total = Long.parseLong(cr.substring(cr.lastIndexOf('/') + 1).trim());
-                else total = c.getContentLengthLong();
-                j.total = totalBase + total;
-            }
+            Opt opt = j.opt;
+            String url = sound ? opt.audioUrl : opt.url;
             long before = pos;
-            try (InputStream in = c.getInputStream()) {
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    if (j.cancel) throw new Fail("cancel");
-                    o.write(buf, 0, n);
-                    pos += n;
-                    j.got = base + pos;
+            int code = 0;
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", UA);
+                c.setRequestProperty("Range", "bytes=" + pos + "-" + (pos + CHUNK - 1));
+                code = c.getResponseCode();
+                if (code != 403) {
+                    if (code != 206 && code != 200) throw new Fail("http" + code);
+                    if (code == 200 && pos > 0) throw new Fail("net"); // the server ignored the range: can't resume
+                    long t = rangeTotal(c.getHeaderField("Content-Range"));
+                    if (total < 0) {
+                        total = t >= 0 ? t : c.getContentLengthLong();
+                        j.total = totalBase + total;
+                    } else if (t >= 0 && t != total) throw new Fail("expired"); // the renewed link is a different file
+                    try (InputStream in = c.getInputStream()) {
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            if (j.cancel) throw new Fail("cancel");
+                            write(o, buf, n);
+                            pos += n;
+                            j.got = base + pos;
+                        }
+                    }
                 }
-            } finally { c.disconnect(); }
+            } catch (IOException e) {
+                if (j.cancel) throw new Fail("cancel");
+                if (pos > before) tries = 0;
+                if (tries >= 4) throw e;
+                sleep(j, 1000L << tries);
+                tries++;
+                continue;
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            if (code == 403) {
+                if (j.refreshed) throw new Fail("expired");
+                j.refreshed = true;
+                refresh(j);
+                continue;
+            }
+            tries = 0;
             if (code == 200 || pos == before) break;
         }
         return pos;
+    }
+
+    /** Fresh links for the same choice (same kind and quality), after YouTube's expired. */
+    static void refresh(Job j) throws Exception {
+        Opt old = j.opt;
+        optCache.remove(j.vid);
+        optTime.remove(j.vid);
+        Opt fresh = null;
+        for (Opt x : listOptions(j.vid))
+            if (x.kind.equals(old.kind) && x.label.equals(old.label) && (x.audioUrl == null) == (old.audioUrl == null)) fresh = x;
+        if (fresh == null) throw new Fail("expired");
+        j.opt = fresh;
+    }
+
+    /** "bytes 0-99/1234" -> 1234; -1 when missing or unknown. */
+    static long rangeTotal(String cr) {
+        if (cr == null || !cr.contains("/")) return -1;
+        try { return Long.parseLong(cr.substring(cr.lastIndexOf('/') + 1).trim()); } catch (NumberFormatException e) { return -1; }
+    }
+
+    /** Disk errors are not network errors: never retried, and reported as "space" or "save". */
+    static void write(OutputStream o, byte[] b, int n) throws Fail {
+        try { o.write(b, 0, n); } catch (IOException e) {
+            Fail f = new Fail(noSpace(e) ? "space" : "save");
+            f.initCause(e);
+            throw f;
+        }
+    }
+
+    /** Wait between retries, giving up at once if the user cancels. */
+    static void sleep(Job j, long ms) throws Fail {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) {
+            if (j.cancel) throw new Fail("cancel");
+            try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new Fail("cancel"); }
+        }
+        if (j.cancel) throw new Fail("cancel");
+    }
+
+    static boolean noSpace(Throwable e) {
+        for (int i = 0; e != null && i < 5; i++, e = e.getCause()) {
+            String m = String.valueOf(e.getMessage());
+            if (m.contains("ENOSPC") || m.contains("No space")) return true;
+        }
+        return false;
+    }
+
+    static final Object doneLock = new Object();
+
+    /** Finished downloads are kept until the page acknowledges them, so they show up even if it was closed. */
+    static void remember(Context ctx, Job j) {
+        synchronized (doneLock) {
+            try {
+                SharedPreferences p = ctx.getSharedPreferences("downloads", Context.MODE_PRIVATE);
+                JSONArray arr = new JSONArray(p.getString("done", "[]"));
+                JSONObject x = new JSONObject();
+                x.put("job", j.id);
+                x.put("id", j.mediaId);
+                x.put("title", j.title);
+                x.put("kind", j.kind);
+                x.put("size", j.total > 0 ? j.total : j.opt.size);
+                x.put("vid", j.vid);
+                x.put("at", System.currentTimeMillis());
+                arr.put(x);
+                JSONArray keep = new JSONArray(); // never grow without bound if the page never acknowledges
+                for (int i = Math.max(0, arr.length() - 200); i < arr.length(); i++) keep.put(arr.get(i));
+                p.edit().putString("done", keep.toString()).commit();
+            } catch (Exception e) {
+                android.util.Log.w("CalmDl", "could not save finished download", e);
+            }
+        }
+    }
+
+    /** JSON text: [{job,id,title,kind,size,vid,at}, ...] */
+    static String doneList(Context ctx) {
+        synchronized (doneLock) {
+            try {
+                return new JSONArray(ctx.getSharedPreferences("downloads", Context.MODE_PRIVATE).getString("done", "[]")).toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+    }
+
+    /** Forget the given finished jobs (the page has shown them). */
+    static void ack(Context ctx, JSONArray ids) {
+        if (ids == null || ids.length() == 0) return;
+        java.util.Set<String> drop = new java.util.HashSet<>();
+        for (int i = 0; i < ids.length(); i++) drop.add(ids.optString(i));
+        synchronized (doneLock) {
+            try {
+                SharedPreferences p = ctx.getSharedPreferences("downloads", Context.MODE_PRIVATE);
+                JSONArray arr = new JSONArray(p.getString("done", "[]")), keep = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject x = arr.optJSONObject(i);
+                    if (x != null && !drop.contains(x.optString("job"))) keep.put(x);
+                }
+                p.edit().putString("done", keep.toString()).commit();
+            } catch (Exception e) {
+                android.util.Log.w("CalmDl", "could not update finished downloads", e);
+            }
+        }
+    }
+
+    /** Delete leftover picture/sound parts (older than an hour) from downloads the system killed. */
+    static void cleanTemp(Context ctx) {
+        for (Job j : jobs.values()) if ("run".equals(j.state)) return; // a running download may still need its parts
+        File[] old = new File(ctx.getCacheDir(), "dl").listFiles();
+        if (old == null) return;
+        long cutoff = System.currentTimeMillis() - 60L * 60 * 1000;
+        for (File f : old) if (f.isFile() && f.lastModified() < cutoff) f.delete();
     }
 
     static AudioStream bestAudio(StreamInfo info) {
@@ -460,6 +625,7 @@ public class Dl {
             if (m.contains("member") || m.contains("paid") || m.contains("premium")) return "members";
             return "unavailable";
         }
+        if (noSpace(e)) return "space";
         if (e instanceof IOException) return "net";
         return "fail";
     }

@@ -3,12 +3,21 @@
   const mark = () => { if (document.documentElement) { document.documentElement.dataset.calmApp = '1'; return true; } return false; };
   if (!mark()) new MutationObserver((m, o) => { if (mark()) o.disconnect(); }).observe(document, { childList: true });
 
+  // only these requests may reach the helper and the phone; anything else is refused
+  const OPS = new Set(['clipboard', 'resolveChannel', 'channelPlaylists', 'channelCourses', 'isShorts',
+    'localList', 'localStatus', 'localPlay', 'thumb', 'dlOptions', 'dlStart', 'dlStatus', 'dlCancel', 'dlDone', 'dlAck']);
+
   window.addEventListener('message', async (e) => {
-    if (e.source !== window || !e.data || e.data.calm !== 'req') return;
+    if (e.source !== window || e.origin !== location.origin || !e.data || e.data.calm !== 'req') return;
     const id = e.data.id, op = String(e.data.op || ''), args = JSON.parse(JSON.stringify(e.data.args || {}));
     let out;
     try {
-      if (op === 'clipboard') out = { data: await navigator.clipboard.readText() };
+      if (!OPS.has(op)) out = { error: 'denied' };
+      else if (op === 'clipboard') {
+        // reading the clipboard only right after the user tapped something
+        if (navigator.userActivation && navigator.userActivation.isActive) out = { data: await navigator.clipboard.readText() };
+        else out = { error: 'gesture' };
+      }
       else out = await browser.runtime.sendMessage({ op, args });
     } catch (err) {
       out = { error: String((err && err.message) || err) };
