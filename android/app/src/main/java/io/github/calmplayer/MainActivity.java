@@ -122,12 +122,20 @@ public class MainActivity extends Activity {
         String h = x.getHost(), p = x.getPath() == null ? "" : x.getPath();
         if (h == null || !"https".equals(x.getScheme())) return false;
         h = h.toLowerCase();
-        if (h.equals("accounts.google.com") || h.startsWith("accounts.google.")) return true;
-        if (h.equals("accounts.youtube.com") || h.equals("consent.youtube.com") || h.equals("consent.google.com")) return true;
-        if (h.equals("www.google.com") && (p.startsWith("/accounts") || p.startsWith("/recaptcha") || p.startsWith("/sorry"))) return true;
-        if (isYouTube(h) && p.startsWith("/signin")) return true;
+        // Google sign-in hops through country domains too (google.com.eg, accounts.google.com.eg ...)
+        java.util.regex.Matcher g = GOOGLE.matcher(h);
+        if (g.matches()) {
+            String sub = g.group(1) == null ? "" : g.group(1);
+            if (sub.equals("accounts.") || sub.equals("myaccount.") || sub.equals("consent.") || sub.equals("gds.")) return true;
+            if ((sub.equals("www.") || sub.isEmpty()) && (p.startsWith("/accounts") || p.startsWith("/recaptcha")
+                    || p.startsWith("/sorry") || p.startsWith("/signin") || p.startsWith("/a/") || p.startsWith("/intl/"))) return true;
+        }
+        if (h.equals("accounts.youtube.com") || h.equals("consent.youtube.com")) return true;
+        if (isYouTube(h) && (p.startsWith("/signin") || p.startsWith("/accounts"))) return true;
         return false;
     }
+
+    static final java.util.regex.Pattern GOOGLE = java.util.regex.Pattern.compile("^([a-z0-9-]+\\.)?google\\.(com|[a-z]{2,3}|com?\\.[a-z]{2})$");
 
     static boolean isYouTube(String h) {
         return h.equals("youtube.com") || h.equals("www.youtube.com") || h.equals("m.youtube.com");
@@ -142,10 +150,11 @@ public class MainActivity extends Activity {
             if (isYouTube(h) || h.endsWith(".youtube.com") || h.equals("youtu.be")) {
                 // never open YouTube itself; e.g. the end of Google sign-in lands here: go back to Calm Player
                 ui.post(() -> s.loadUri(HOME));
-            } else if ("https".equals(x.getScheme()) && r.isDirectNavigation == false) {
+            } else if ("https".equals(x.getScheme()) && !r.isDirectNavigation && !r.isRedirect) {
                 // a normal link on the page (privacy terms, report a problem): open it outside the app
                 ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, x)); } catch (Exception ignored) {} });
             }
+            else android.util.Log.w("CalmNav", "blocked " + r.uri);
             return GeckoResult.fromValue(AllowOrDeny.DENY);
         }
 
