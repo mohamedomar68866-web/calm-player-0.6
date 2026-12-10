@@ -499,7 +499,7 @@ $('#edit').addEventListener('click',e=>{
 });
 
 const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.3.0';
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.3.1';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
@@ -600,7 +600,7 @@ function setupNativeDl(){
       const r=await native('dlOptions',{id});
       const list=(r.opts||[]).filter(x=>x.kind===kind).reverse();
       if(!list.length){st.textContent=why.nostream;return}
-      box.innerHTML='<p class="mut" style="margin:0 0 6px">اختار الجودة:</p>'+list.map(x=>'<button class="ghost" data-key="'+esc(x.key)+'" data-kind="'+kind+'" data-label="'+esc(x.label)+'"><b>'+esc(x.label)+'</b> · '+(x.size?mb(x.size):'الحجم مش معروف')+'</button>').join('');
+      box.innerHTML='<p class="mut" style="margin:0 0 6px">اختار الجودة:</p>'+list.map(x=>'<button class="ghost" data-key="'+esc(x.key)+'" data-kind="'+kind+'" data-label="'+esc(x.label)+'"><bdi dir="ltr"><b>'+esc(x.label)+'</b></bdi> · <bdi dir="ltr">'+(x.size?mb(x.size):'?')+'</bdi></button>').join('');
       box.classList.remove('hide');st.textContent='';
     }catch(err){st.textContent=why[String(err.message||err)]||'مقدرتش أجيب الجودات. جرب تاني.'}
   });
