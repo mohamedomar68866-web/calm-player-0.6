@@ -133,36 +133,42 @@ public class Dl {
                 throw new Fail("live");
             if (j.title.isEmpty()) j.title = info.getName();
 
-            String url, mime, ext;
+            String url = null, audioUrl = null, mime, ext;
             if (audio) {
-                AudioStream best = null;
-                for (AudioStream s : info.getAudioStreams()) {
-                    if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl()) continue;
-                    if (best == null || score(s) > score(best)) best = s;
-                }
+                AudioStream best = bestAudio(info);
                 if (best == null) throw new Fail("nostream");
                 url = best.getContent();
                 boolean m4a = best.getFormat() == MediaFormat.M4A;
                 mime = m4a ? "audio/mp4" : "audio/webm";
                 ext = m4a ? ".m4a" : ".webm";
             } else {
+                mime = "video/mp4";
+                ext = ".mp4";
                 VideoStream best = null;
-                for (VideoStream s : info.getVideoStreams()) { // video + sound in one file
-                    if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl()) continue;
-                    if (best == null || height(s) > height(best)
-                            || (height(s) == height(best) && s.getFormat() == MediaFormat.MPEG_4)) best = s;
+                for (VideoStream s : info.getVideoStreams()) { // picture + sound already in one file (rare now)
+                    if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl() || s.getFormat() != MediaFormat.MPEG_4) continue;
+                    if (best == null || height(s) > height(best)) best = s;
                 }
-                if (best == null) throw new Fail("nostream");
-                url = best.getContent();
-                boolean mp4 = best.getFormat() == MediaFormat.MPEG_4;
-                mime = mp4 ? "video/mp4" : "video/webm";
-                ext = mp4 ? ".mp4" : ".webm";
+                VideoStream pic = null;
+                for (VideoStream s : info.getVideoOnlyStreams()) { // picture only: H.264 in MP4, up to 720p
+                    if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl() || s.getFormat() != MediaFormat.MPEG_4) continue;
+                    String codec = String.valueOf(s.getCodec()).toLowerCase();
+                    if (!codec.startsWith("avc")) continue;
+                    if (height(s) > 720) continue;
+                    if (pic == null || height(s) > height(pic)) pic = s;
+                }
+                AudioStream snd = bestM4a(info);
+                if (pic != null && snd != null && (best == null || height(pic) > height(best))) {
+                    url = pic.getContent();
+                    audioUrl = snd.getContent();
+                } else if (best != null) {
+                    url = best.getContent();
+                } else throw new Fail("nostream");
             }
 
             String name = safe(j.title) + ext;
             ContentResolver cr = ctx.getContentResolver();
-            OutputStream out;
-            File legacy = null;
+            File tmpV = null, tmpA = null;
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
@@ -173,48 +179,40 @@ public class Dl {
                         : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
                 item = cr.insert(coll, v);
                 if (item == null) throw new Fail("save");
-                out = cr.openOutputStream(item);
-            } else {
+            }
+            File legacy = null;
+            if (item == null) {
                 File dir = new File(Environment.getExternalStoragePublicDirectory(audio ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_MOVIES), "Calm Player");
                 dir.mkdirs();
                 legacy = new File(dir, name);
-                out = new FileOutputStream(legacy);
             }
-            if (out == null) throw new Fail("save");
-
-            // fetch in pieces: YouTube slows down one long request to playback speed
-            try (OutputStream o = out) {
-                long pos = 0, total = -1;
-                byte[] buf = new byte[65536];
-                while (total < 0 || pos < total) {
-                    if (j.cancel) throw new Fail("cancel");
-                    long end = pos + CHUNK - 1;
-                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(20000);
-                    c.setReadTimeout(30000);
-                    c.setRequestProperty("User-Agent", UA);
-                    c.setRequestProperty("Range", "bytes=" + pos + "-" + end);
-                    int code = c.getResponseCode();
-                    if (code == 403) throw new Fail("blocked");
-                    if (code != 206 && code != 200) throw new Fail("http" + code);
-                    if (total < 0) {
-                        String cr2 = c.getHeaderField("Content-Range");
-                        if (cr2 != null && cr2.contains("/")) total = Long.parseLong(cr2.substring(cr2.lastIndexOf('/') + 1).trim());
-                        else total = c.getContentLengthLong();
-                        j.total = total;
+            try {
+                if (audioUrl == null) {
+                    try (OutputStream o = item != null ? cr.openOutputStream(item) : new FileOutputStream(legacy)) {
+                        if (o == null) throw new Fail("save");
+                        fetch(url, o, j, 0, 0);
                     }
-                    long before = pos;
-                    try (InputStream in = c.getInputStream()) {
-                        int n;
-                        while ((n = in.read(buf)) > 0) {
-                            if (j.cancel) throw new Fail("cancel");
-                            o.write(buf, 0, n);
-                            pos += n;
-                            j.got = pos;
+                } else {
+                    File tmp = new File(ctx.getCacheDir(), "dl");
+                    tmp.mkdirs();
+                    tmpV = new File(tmp, "v-" + System.nanoTime() + ".mp4");
+                    tmpA = new File(tmp, "a-" + System.nanoTime() + ".m4a");
+                    long vLen;
+                    try (OutputStream o = new FileOutputStream(tmpV)) { vLen = fetch(url, o, j, 0, 0); }
+                    try (OutputStream o = new FileOutputStream(tmpA)) { fetch(audioUrl, o, j, vLen, vLen); }
+                    j.state = "run"; // joining picture and sound
+                    if (item != null) {
+                        try (android.os.ParcelFileDescriptor fd = cr.openFileDescriptor(item, "rw")) {
+                            if (fd == null) throw new Fail("save");
+                            mux(tmpV, tmpA, fd.getFileDescriptor());
                         }
-                    } finally { c.disconnect(); }
-                    if (code == 200 || pos == before) break; // whole file came at once, or nothing more
+                    } else {
+                        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(legacy, "rw")) { mux(tmpV, tmpA, raf.getFD()); }
+                    }
                 }
+            } finally {
+                if (tmpV != null) tmpV.delete();
+                if (tmpA != null) tmpA.delete();
             }
 
             String prefix = audio ? "a" : "v";
@@ -238,6 +236,104 @@ public class Dl {
             j.err = reason(e);
             j.state = "err";
             android.util.Log.w("CalmDl", "download failed", e);
+        }
+    }
+
+    /** Download url into o in 4 MB pieces (YouTube slows one long request to playback speed). Returns the size. */
+    static long fetch(String url, OutputStream o, Job j, long base, long totalBase) throws Exception {
+        long pos = 0, total = -1;
+        byte[] buf = new byte[65536];
+        while (total < 0 || pos < total) {
+            if (j.cancel) throw new Fail("cancel");
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(30000);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Range", "bytes=" + pos + "-" + (pos + CHUNK - 1));
+            int code = c.getResponseCode();
+            if (code == 403) throw new Fail("blocked");
+            if (code != 206 && code != 200) throw new Fail("http" + code);
+            if (total < 0) {
+                String cr = c.getHeaderField("Content-Range");
+                if (cr != null && cr.contains("/")) total = Long.parseLong(cr.substring(cr.lastIndexOf('/') + 1).trim());
+                else total = c.getContentLengthLong();
+                j.total = totalBase + total;
+            }
+            long before = pos;
+            try (InputStream in = c.getInputStream()) {
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (j.cancel) throw new Fail("cancel");
+                    o.write(buf, 0, n);
+                    pos += n;
+                    j.got = base + pos;
+                }
+            } finally { c.disconnect(); }
+            if (code == 200 || pos == before) break;
+        }
+        return pos;
+    }
+
+    static AudioStream bestAudio(StreamInfo info) {
+        AudioStream best = null;
+        for (AudioStream s : info.getAudioStreams()) {
+            if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl()) continue;
+            if (best == null || score(s) > score(best)) best = s;
+        }
+        return best;
+    }
+
+    static AudioStream bestM4a(StreamInfo info) {
+        AudioStream best = null;
+        for (AudioStream s : info.getAudioStreams()) {
+            if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl() || s.getFormat() != MediaFormat.M4A) continue;
+            if (best == null || score(s) > score(best)) best = s;
+        }
+        return best;
+    }
+
+    /** Join a picture-only MP4 and a sound-only M4A into one MP4 with Android's own muxer (no re-encoding). */
+    static void mux(File video, File sound, java.io.FileDescriptor out) throws Exception {
+        android.media.MediaMuxer m = new android.media.MediaMuxer(out, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+        android.media.MediaExtractor ve = new android.media.MediaExtractor(), ae = new android.media.MediaExtractor();
+        try {
+            ve.setDataSource(video.getPath());
+            ae.setDataSource(sound.getPath());
+            int vt = track(ve, "video/"), at = track(ae, "audio/");
+            if (vt < 0 || at < 0) throw new Fail("mux");
+            ve.selectTrack(vt);
+            ae.selectTrack(at);
+            int vo = m.addTrack(ve.getTrackFormat(vt)), ao = m.addTrack(ae.getTrackFormat(at));
+            m.start();
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
+            android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
+            copy(ve, m, vo, buf, bi);
+            copy(ae, m, ao, buf, bi);
+            m.stop();
+        } finally {
+            try { m.release(); } catch (Exception ignored) {}
+            ve.release();
+            ae.release();
+        }
+    }
+
+    static int track(android.media.MediaExtractor e, String kind) {
+        for (int i = 0; i < e.getTrackCount(); i++) {
+            String t = e.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+            if (t != null && t.startsWith(kind)) return i;
+        }
+        return -1;
+    }
+
+    static void copy(android.media.MediaExtractor e, android.media.MediaMuxer m, int idx, java.nio.ByteBuffer buf, android.media.MediaCodec.BufferInfo bi) {
+        while (true) {
+            bi.offset = 0;
+            bi.size = e.readSampleData(buf, 0);
+            if (bi.size < 0) break;
+            bi.presentationTimeUs = e.getSampleTime();
+            bi.flags = (e.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+            m.writeSampleData(idx, buf, bi);
+            e.advance();
         }
     }
 
