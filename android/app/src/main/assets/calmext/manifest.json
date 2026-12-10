@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Calm Player bridge",
-  "version": "1.3",
+  "version": "1.4",
   "description": "Lets Calm Player read public channel info from YouTube without an API key.",
   "browser_specific_settings": {
     "gecko": {

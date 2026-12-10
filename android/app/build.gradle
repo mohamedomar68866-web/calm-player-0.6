@@ -39,6 +39,7 @@ android {
     }
     packaging {
         jniLibs { useLegacyPackaging = true }
+        resources { excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/*.kotlin_module'] }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -50,4 +51,5 @@ dependencies {
     implementation 'org.mozilla.geckoview:geckoview:150.0.20260511200624'
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1'
 }

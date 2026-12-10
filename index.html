@@ -496,7 +496,7 @@ $('#edit').addEventListener('click',e=>{
 });
 
 const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.1.1';
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.2.0';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
@@ -544,6 +544,37 @@ if(PRIVATE){
       document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
       st.textContent='مفيش مساحة في التطبيق، فاتحفظ الملف في فولدر التنزيلات على الكمبيوتر.';
     }
+    bar.classList.add('hide');dlBusy=false;
+  });
+}else if(NATIVE()){
+  /* Android app: download public videos to the phone (NewPipe); the file goes straight into «ملفاتي» */
+  const bs=document.querySelectorAll('.dl button');bs[0].textContent='تحميل صوت';bs[1].textContent='تحميل فيديو';
+  const why={members:'ده فيديو للأعضاء أو مدفوع، والتطبيق مش بيحمّل النوع ده.',private:'الفيديو خاص.',age:'الفيديو ده محتاج تأكيد السن، مش هينفع يتحمّل.',
+    live:'مينفعش تحمّل بث مباشر.',unavailable:'الفيديو مش متاح.',blocked:'يوتيوب رفض التحميل دلوقتي. جرب بعد شوية.',net:'النت فصل. جرب تاني.',
+    nostream:'مفيش نسخة تنفع تتحمّل للفيديو ده.',save:'مقدرتش أحفظ الملف على الموبايل (اتأكد إن فيه مساحة).',cancel:'اتلغى التحميل.',link:'ده مش فيديو يوتيوب.'};
+  document.querySelector('.dl').addEventListener('click',async e=>{
+    const b=e.target.closest('button');if(!b||dlBusy)return;
+    const st=$('#dlst'),bar=$('#dlbar');
+    let id=null,title='';try{const d=player.getVideoData();id=d.video_id;title=d.title}catch(_){}
+    id=id||(cur&&cur.v);title=title||titles[id]||'';
+    if(!id){st.textContent='شغّل الفيديو الأول.';return}
+    const kind=b.dataset.f==='mp3'?'audio':'video';
+    dlBusy=true;st.textContent='بيجهّز التحميل…';bar.classList.remove('hide');bar.firstChild.style.width='0';
+    try{
+      const job=await native('dlStart',{id,kind,title});
+      let s;
+      for(;;){
+        await new Promise(r=>setTimeout(r,1000));
+        s=await native('dlStatus',{job});
+        if(s.state!=='run')break;
+        if(s.total>0){bar.firstChild.style.width=(s.got/s.total*100)+'%';st.textContent='بيحمّل… '+mb(s.got)+' من '+mb(s.total)+' (سيب التطبيق مفتوح)'}
+        else if(s.got>0)st.textContent='بيحمّل… '+mb(s.got);
+      }
+      if(s.state==='done'&&s.id){
+        links[s.id]={id:s.id,name:s.title||title||'بدون عنوان',kind,size:s.total||s.got,added:Date.now(),vid:id};saveLinks();
+        st.textContent='اتحفظ في «ملفاتي» ويشتغل من غير نت ✓';
+      }else st.textContent=why[s.err]||('التحميل فشل ('+(s.err||'?')+').');
+    }catch(err){st.textContent='التحميل فشل ('+String(err.message||err).slice(0,80)+').'}
     bar.classList.add('hide');dlBusy=false;
   });
 }else{

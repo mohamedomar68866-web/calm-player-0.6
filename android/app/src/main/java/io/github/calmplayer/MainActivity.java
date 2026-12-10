@@ -373,6 +373,20 @@ public class MainActivity extends Activity {
                     a.startActivity(i);
                     return GeckoResult.fromValue(Boolean.TRUE);
                 }
+                case "dlStart": {
+                    // download a public YouTube video to the phone (NewPipe Extractor); members-only can't be fetched
+                    String vid = ar.optString("id"), title = ar.optString("title");
+                    boolean audio = "audio".equals(ar.optString("kind"));
+                    if (Build.VERSION.SDK_INT >= 29) return GeckoResult.fromValue(Dl.start(a, vid, audio, title));
+                    a.withMediaPermission(ok -> res.complete(Dl.start(a, vid, audio, title)));
+                    return res;
+                }
+                case "dlStatus":
+                    try { return GeckoResult.fromValue(Dl.status(ar.optString("job")).toString()); }
+                    catch (Exception e) { return GeckoResult.fromException(e); }
+                case "dlCancel":
+                    Dl.cancel(ar.optString("job"));
+                    return GeckoResult.fromValue(Boolean.TRUE);
                 default:
                     return GeckoResult.fromException(new Exception("unknown"));
             }
@@ -392,6 +406,7 @@ public class MainActivity extends Activity {
     String[] mediaPermissions() {
         if (Build.VERSION.SDK_INT >= 34) return new String[]{"android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"};
         if (Build.VERSION.SDK_INT >= 33) return new String[]{"android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO"};
+        if (Build.VERSION.SDK_INT <= 28) return new String[]{"android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"};
         return new String[]{"android.permission.READ_EXTERNAL_STORAGE"};
     }
 
