@@ -243,6 +243,7 @@ function apiReady(cb){
 }
 
 function play(p){
+  if(window.dlCheck)dlCheck();
   const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
   cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle,ask:p.ask};
   show('view');
@@ -496,7 +497,7 @@ $('#edit').addEventListener('click',e=>{
 });
 
 const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.2.0';
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.2.1';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
@@ -546,7 +547,14 @@ if(PRIVATE){
     }
     bar.classList.add('hide');dlBusy=false;
   });
-}else if(NATIVE()){
+}else{
+  /* the app marks the page a moment after load, so decide when it's known (now, on load, and whenever a video plays) */
+  const dlEl=document.querySelector('.dl'),dlBox=$('#dlbar').parentNode;dlEl.classList.add('hide');dlBox.classList.add('hide');
+  let dlWired=false;
+  window.dlCheck=()=>{if(dlWired||!NATIVE())return;dlWired=true;dlEl.classList.remove('hide');dlBox.classList.remove('hide');setupNativeDl()};
+  setTimeout(dlCheck,0);addEventListener('load',dlCheck);setTimeout(dlCheck,1500);
+}
+function setupNativeDl(){
   /* Android app: download public videos to the phone (NewPipe); the file goes straight into «ملفاتي» */
   const bs=document.querySelectorAll('.dl button');bs[0].textContent='تحميل صوت';bs[1].textContent='تحميل فيديو';
   const why={members:'ده فيديو للأعضاء أو مدفوع، والتطبيق مش بيحمّل النوع ده.',private:'الفيديو خاص.',age:'الفيديو ده محتاج تأكيد السن، مش هينفع يتحمّل.',
@@ -577,8 +585,6 @@ if(PRIVATE){
     }catch(err){st.textContent='التحميل فشل ('+String(err.message||err).slice(0,80)+').'}
     bar.classList.add('hide');dlBusy=false;
   });
-}else{
-  document.querySelector('.dl').remove();$('#dlbar').parentNode.remove();
 }
 function renderHelperBox(){
   const h=$('#hbox');
