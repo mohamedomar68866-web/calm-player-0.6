@@ -84,9 +84,9 @@ public class PlayerActivity extends Activity {
         title.setTextColor(Color.WHITE);
         title.setTextSize(audio ? 20 : 16);
         title.setShadowLayer(6, 0, 0, Color.BLACK);
-        title.setPadding(40, 40, 40, 40);
-        title.setGravity(audio ? Gravity.CENTER : Gravity.START);
-        root.addView(title, new FrameLayout.LayoutParams(-1, -2, audio ? Gravity.CENTER : Gravity.TOP));
+        title.setPadding(40, audio ? 160 : 40, 40, 40); // audio: title above the controls, not on top of them
+        title.setGravity(audio ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        root.addView(title, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         hint = new TextView(this);
         hint.setTextColor(Color.WHITE);
