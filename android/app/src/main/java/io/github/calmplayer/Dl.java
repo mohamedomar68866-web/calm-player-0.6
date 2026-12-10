@@ -98,13 +98,145 @@ public class Dl {
         if (!ready) { NewPipe.init(new Net()); ready = true; }
     }
 
-    static String start(Context ctx, String videoId, boolean audio, String title) {
+    /** One download choice shown to the user: a quality with its size. */
+    static class Opt {
+        String key, kind, label, url, audioUrl, mime, ext;
+        long size;
+        int rank;
+    }
+
+    static final Map<String, List<Opt>> optCache = new ConcurrentHashMap<>();
+    static final Map<String, String> nameCache = new ConcurrentHashMap<>();
+    static final Map<String, Long> optTime = new ConcurrentHashMap<>(); // YouTube links expire after a few hours
+
+    /** All qualities for a video, with sizes (JSON text for the page). Blocks on the network: call off the UI thread. */
+    static String options(String videoId) throws Exception {
+        List<Opt> list = listOptions(videoId);
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (Opt o : list) {
+            JSONObject x = new JSONObject();
+            x.put("key", o.key); x.put("kind", o.kind); x.put("label", o.label); x.put("size", o.size);
+            arr.put(x);
+        }
+        JSONObject out = new JSONObject();
+        out.put("title", nameCache.containsKey(videoId) ? nameCache.get(videoId) : "");
+        out.put("opts", arr);
+        return out.toString();
+    }
+
+    static List<Opt> listOptions(String videoId) throws Exception {
+        if (videoId == null || !videoId.matches("[\\w-]{11}")) throw new Fail("link");
+        List<Opt> cached = optCache.get(videoId);
+        Long at = optTime.get(videoId);
+        if (cached != null && at != null && System.currentTimeMillis() - at < 60 * 60 * 1000) return cached;
+        init();
+        StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=" + videoId);
+        if (info.getStreamType() == StreamType.LIVE_STREAM || info.getStreamType() == StreamType.AUDIO_LIVE_STREAM)
+            throw new Fail("live");
+        nameCache.put(videoId, info.getName());
+        long dur = info.getDuration();
+        List<Opt> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+
+        // sound only
+        for (AudioStream s : info.getAudioStreams()) {
+            if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl()) continue;
+            String t = String.valueOf(s.getAudioTrackType());
+            if (t.equals("DUBBED") || t.equals("DESCRIPTIVE")) continue;
+            boolean m4a = s.getFormat() == MediaFormat.M4A;
+            int kbps = Math.max(1, s.getAverageBitrate());
+            String label = kbps + " kbps " + (m4a ? "M4A" : "WEBM");
+            if (!seen.add("a" + label)) continue;
+            Opt o = new Opt();
+            o.kind = "audio"; o.label = label; o.url = s.getContent();
+            o.mime = m4a ? "audio/mp4" : "audio/webm"; o.ext = m4a ? ".m4a" : ".webm";
+            o.size = size(s, dur, kbps * 1000L);
+            o.rank = kbps + (m4a ? 1 : 0);
+            out.add(o);
+        }
+
+        // picture + sound: ready-made files, then H.264 picture joined with the best M4A sound
+        AudioStream snd = bestM4a(info);
+        long sndSize = snd == null ? 0 : size(snd, dur, Math.max(1, snd.getAverageBitrate()) * 1000L);
+        for (VideoStream s : info.getVideoStreams()) {
+            if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl() || s.getFormat() != MediaFormat.MPEG_4) continue;
+            String label = s.getResolution();
+            if (!seen.add("v" + label)) continue;
+            Opt o = new Opt();
+            o.kind = "video"; o.label = label; o.url = s.getContent(); o.mime = "video/mp4"; o.ext = ".mp4";
+            o.size = size(s, dur, s.getBitrate());
+            o.rank = height(s) * 10;
+            out.add(o);
+        }
+        if (snd != null) {
+            for (VideoStream s : info.getVideoOnlyStreams()) {
+                if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl() || s.getFormat() != MediaFormat.MPEG_4) continue;
+                if (!String.valueOf(s.getCodec()).toLowerCase().startsWith("avc")) continue; // the phone's muxer needs H.264
+                String label = s.getResolution();
+                if (!seen.add("v" + label)) continue;
+                Opt o = new Opt();
+                o.kind = "video"; o.label = label; o.url = s.getContent(); o.audioUrl = snd.getContent();
+                o.mime = "video/mp4"; o.ext = ".mp4";
+                o.size = size(s, dur, s.getBitrate()) + sndSize;
+                o.rank = height(s) * 10 + 1;
+                out.add(o);
+            }
+        }
+        out.sort((x, y) -> x.kind.equals(y.kind) ? Integer.compare(x.rank, y.rank) : x.kind.compareTo(y.kind));
+        for (int i = 0; i < out.size(); i++) out.get(i).key = videoId + ":" + i;
+        if (out.isEmpty()) throw new Fail("nostream");
+        optCache.put(videoId, out);
+        optTime.put(videoId, System.currentTimeMillis());
+        return out;
+    }
+
+    /** File size: from YouTube's own data, else ask the server, else estimate from bitrate x length. */
+    static long size(org.schabi.newpipe.extractor.stream.Stream s, long durSec, long bitsPerSec) {
+        try {
+            org.schabi.newpipe.extractor.services.youtube.ItagItem it = s.getItagItem();
+            if (it != null && it.getContentLength() > 0) return it.getContentLength();
+        } catch (Throwable ignored) {}
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(s.getContent()).openConnection();
+            c.setRequestMethod("HEAD");
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", UA);
+            long n = c.getContentLengthLong();
+            c.disconnect();
+            if (n > 0) return n;
+        } catch (Throwable ignored) {}
+        return bitsPerSec > 0 && durSec > 0 ? bitsPerSec * durSec / 8 : 0;
+    }
+
+    /** key = one of the choices from options(); kind alone ("audio"/"video") picks a sensible default. */
+    static String start(Context ctx, String videoId, String key, String kind, String title) {
         String job = UUID.randomUUID().toString().substring(0, 12);
         Job j = new Job();
         j.title = title == null ? "" : title;
         jobs.put(job, j);
         Context app = ctx.getApplicationContext();
-        new Thread(() -> run(app, j, videoId, audio), "calm-dl").start();
+        new Thread(() -> {
+            try {
+                List<Opt> list = listOptions(videoId);
+                Opt pick = null;
+                for (Opt o : list) if (o.key.equals(key)) pick = o;
+                if (pick == null) { // default: best sound, or video up to 720p
+                    for (Opt o : list) {
+                        if (!o.kind.equals("audio".equals(kind) ? "audio" : "video")) continue;
+                        if (o.kind.equals("video") && o.rank > 7201) continue;
+                        if (pick == null || o.rank > pick.rank) pick = o;
+                    }
+                }
+                if (pick == null) throw new Fail("nostream");
+                if (j.title.isEmpty() && nameCache.containsKey(videoId)) j.title = nameCache.get(videoId);
+                run(app, j, pick);
+            } catch (Throwable e) {
+                j.err = reason(e);
+                j.state = "err";
+                android.util.Log.w("CalmDl", "download failed", e);
+            }
+        }, "calm-dl").start();
         return job;
     }
 
@@ -123,49 +255,11 @@ public class Dl {
 
     static void cancel(String job) { Job j = jobs.get(job); if (j != null) j.cancel = true; }
 
-    static void run(Context ctx, Job j, String videoId, boolean audio) {
+    static void run(Context ctx, Job j, Opt opt) {
         Uri item = null;
         try {
-            if (videoId == null || !videoId.matches("[\\w-]{11}")) throw new Fail("link");
-            init();
-            StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=" + videoId);
-            if (info.getStreamType() == StreamType.LIVE_STREAM || info.getStreamType() == StreamType.AUDIO_LIVE_STREAM)
-                throw new Fail("live");
-            if (j.title.isEmpty()) j.title = info.getName();
-
-            String url = null, audioUrl = null, mime, ext;
-            if (audio) {
-                AudioStream best = bestAudio(info);
-                if (best == null) throw new Fail("nostream");
-                url = best.getContent();
-                boolean m4a = best.getFormat() == MediaFormat.M4A;
-                mime = m4a ? "audio/mp4" : "audio/webm";
-                ext = m4a ? ".m4a" : ".webm";
-            } else {
-                mime = "video/mp4";
-                ext = ".mp4";
-                VideoStream best = null;
-                for (VideoStream s : info.getVideoStreams()) { // picture + sound already in one file (rare now)
-                    if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl() || s.getFormat() != MediaFormat.MPEG_4) continue;
-                    if (best == null || height(s) > height(best)) best = s;
-                }
-                VideoStream pic = null;
-                for (VideoStream s : info.getVideoOnlyStreams()) { // picture only: H.264 in MP4, up to 720p
-                    if (s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP || !s.isUrl() || s.getFormat() != MediaFormat.MPEG_4) continue;
-                    String codec = String.valueOf(s.getCodec()).toLowerCase();
-                    if (!codec.startsWith("avc")) continue;
-                    if (height(s) > 720) continue;
-                    if (pic == null || height(s) > height(pic)) pic = s;
-                }
-                AudioStream snd = bestM4a(info);
-                if (pic != null && snd != null && (best == null || height(pic) > height(best))) {
-                    url = pic.getContent();
-                    audioUrl = snd.getContent();
-                } else if (best != null) {
-                    url = best.getContent();
-                } else throw new Fail("nostream");
-            }
-
+            boolean audio = opt.kind.equals("audio");
+            String url = opt.url, audioUrl = opt.audioUrl, mime = opt.mime, ext = opt.ext;
             String name = safe(j.title) + ext;
             ContentResolver cr = ctx.getContentResolver();
             File tmpV = null, tmpA = null;

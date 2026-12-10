@@ -61,6 +61,7 @@ li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
 .hi .tx{min-width:0;flex:1}
 .hi .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .dl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 18px}
+.dlopts{flex-basis:100%;display:flex;flex-direction:column;gap:8px}.dlopts button{text-align:start;min-height:44px}
 #set{margin-top:34px}#set summary{cursor:pointer;color:var(--mut)}#set input{margin:8px 0}
 .th.sm{flex-basis:96px}
 .pi{align-items:center}
@@ -244,6 +245,7 @@ function apiReady(cb){
 
 function play(p){
   if(window.dlCheck)dlCheck();
+  {const o=document.getElementById('dlopts');if(o)o.classList.add('hide')}
   const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
   cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle,ask:p.ask};
   show('view');
@@ -497,7 +499,7 @@ $('#edit').addEventListener('click',e=>{
 });
 
 const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.2.1';
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='1.3.0';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
@@ -560,30 +562,47 @@ function setupNativeDl(){
   const why={members:'ده فيديو للأعضاء أو مدفوع، والتطبيق مش بيحمّل النوع ده.',private:'الفيديو خاص.',age:'الفيديو ده محتاج تأكيد السن، مش هينفع يتحمّل.',
     live:'مينفعش تحمّل بث مباشر.',unavailable:'الفيديو مش متاح.',blocked:'يوتيوب رفض التحميل دلوقتي. جرب بعد شوية.',net:'النت فصل. جرب تاني.',
     nostream:'مفيش نسخة تنفع تتحمّل للفيديو ده.',save:'مقدرتش أحفظ الملف على الموبايل (اتأكد إن فيه مساحة).',cancel:'اتلغى التحميل.',link:'ده مش فيديو يوتيوب.'};
-  document.querySelector('.dl').addEventListener('click',async e=>{
-    const b=e.target.closest('button');if(!b||dlBusy)return;
+  const dl=document.querySelector('.dl');
+  dl.insertAdjacentHTML('beforeend','<div id="dlopts" class="dlopts hide"></div>');
+  const cur2=()=>{let id=null,title='';try{const d=player.getVideoData();id=d.video_id;title=d.title}catch(_){}id=id||(cur&&cur.v);return {id,title:title||titles[id]||''}};
+  let dlJob=null;
+  async function runDl(id,title,key,kind,label){
     const st=$('#dlst'),bar=$('#dlbar');
-    let id=null,title='';try{const d=player.getVideoData();id=d.video_id;title=d.title}catch(_){}
-    id=id||(cur&&cur.v);title=title||titles[id]||'';
-    if(!id){st.textContent='شغّل الفيديو الأول.';return}
-    const kind=b.dataset.f==='mp3'?'audio':'video';
-    dlBusy=true;st.textContent='بيجهّز التحميل…';bar.classList.remove('hide');bar.firstChild.style.width='0';
+    dlBusy=true;$('#dlopts').classList.add('hide');st.textContent='بيبدأ التحميل ('+label+')…';bar.classList.remove('hide');bar.firstChild.style.width='0';
     try{
-      const job=await native('dlStart',{id,kind,title});
+      dlJob=await native('dlStart',{id,key,kind,title});
       let s;
       for(;;){
         await new Promise(r=>setTimeout(r,1000));
-        s=await native('dlStatus',{job});
+        s=await native('dlStatus',{job:dlJob});
         if(s.state!=='run')break;
-        if(s.total>0){bar.firstChild.style.width=(s.got/s.total*100)+'%';st.textContent='بيحمّل… '+mb(s.got)+' من '+mb(s.total)+' (سيب التطبيق مفتوح)'}
+        if(s.total>0){bar.firstChild.style.width=Math.min(100,s.got/s.total*100)+'%';st.innerHTML='بيحمّل '+esc(label)+'… '+mb(s.got)+' من '+mb(s.total)+' <button class="ghost" id="dlx">إلغاء</button>'}
         else if(s.got>0)st.textContent='بيحمّل… '+mb(s.got);
+        if(s.total>0&&s.got>=s.total)st.textContent='بيجهّز الملف…';
       }
       if(s.state==='done'&&s.id){
         links[s.id]={id:s.id,name:s.title||title||'بدون عنوان',kind,size:s.total||s.got,added:Date.now(),vid:id};saveLinks();
         st.textContent='اتحفظ في «ملفاتي» ويشتغل من غير نت ✓';
       }else st.textContent=why[s.err]||('التحميل فشل ('+(s.err||'?')+').');
     }catch(err){st.textContent='التحميل فشل ('+String(err.message||err).slice(0,80)+').'}
-    bar.classList.add('hide');dlBusy=false;
+    bar.classList.add('hide');dlBusy=false;dlJob=null;
+  }
+  dl.addEventListener('click',async e=>{
+    if(e.target.id==='dlx'){if(dlJob)native('dlCancel',{job:dlJob});return}
+    const o=e.target.closest('[data-key]');
+    if(o&&!dlBusy){const c=cur2();runDl(c.id,c.title,o.dataset.key,o.dataset.kind,o.dataset.label);return}
+    const b=e.target.closest('button[data-f]');if(!b||dlBusy)return;
+    const st=$('#dlst'),box=$('#dlopts'),{id,title}=cur2();
+    if(!id){st.textContent='شغّل الفيديو الأول.';return}
+    const kind=b.dataset.f==='mp3'?'audio':'video';
+    st.textContent='بيجيب الجودات المتاحة…';box.classList.add('hide');
+    try{
+      const r=await native('dlOptions',{id});
+      const list=(r.opts||[]).filter(x=>x.kind===kind).reverse();
+      if(!list.length){st.textContent=why.nostream;return}
+      box.innerHTML='<p class="mut" style="margin:0 0 6px">اختار الجودة:</p>'+list.map(x=>'<button class="ghost" data-key="'+esc(x.key)+'" data-kind="'+kind+'" data-label="'+esc(x.label)+'"><b>'+esc(x.label)+'</b> · '+(x.size?mb(x.size):'الحجم مش معروف')+'</button>').join('');
+      box.classList.remove('hide');st.textContent='';
+    }catch(err){st.textContent=why[String(err.message||err)]||'مقدرتش أجيب الجودات. جرب تاني.'}
   });
 }
 function renderHelperBox(){

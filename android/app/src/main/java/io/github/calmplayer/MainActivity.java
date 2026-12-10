@@ -375,12 +375,18 @@ public class MainActivity extends Activity {
                 }
                 case "dlStart": {
                     // download a public YouTube video to the phone (NewPipe Extractor); members-only can't be fetched
-                    String vid = ar.optString("id"), title = ar.optString("title");
-                    boolean audio = "audio".equals(ar.optString("kind"));
-                    if (Build.VERSION.SDK_INT >= 29) return GeckoResult.fromValue(Dl.start(a, vid, audio, title));
-                    a.withMediaPermission(ok -> res.complete(Dl.start(a, vid, audio, title)));
+                    String vid = ar.optString("id"), title = ar.optString("title"), key = ar.optString("key"), kind = ar.optString("kind");
+                    if (Build.VERSION.SDK_INT >= 29) return GeckoResult.fromValue(Dl.start(a, vid, key, kind, title));
+                    a.withMediaPermission(ok -> res.complete(Dl.start(a, vid, key, kind, title)));
                     return res;
                 }
+                case "dlOptions":
+                    // every quality of the video with its size, so the user can choose
+                    new Thread(() -> {
+                        try { res.complete(Dl.options(ar.optString("id"))); }
+                        catch (Throwable e) { res.completeExceptionally(new Exception(Dl.reason(e))); }
+                    }).start();
+                    return res;
                 case "dlStatus":
                     try { return GeckoResult.fromValue(Dl.status(ar.optString("job")).toString()); }
                     catch (Exception e) { return GeckoResult.fromException(e); }
