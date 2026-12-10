@@ -345,11 +345,11 @@ public class MainActivity extends Activity {
                 case "localList":
                     a.withMediaPermission(ok -> {
                         if (!ok) { res.completeExceptionally(new Exception("denied")); return; }
-                        new Thread(() -> { try { res.complete(a.queryMedia()); } catch (Exception e) { res.completeExceptionally(e); } }).start();
+                        new Thread(() -> { try { res.complete(a.queryMedia().toString()); } catch (Exception e) { res.completeExceptionally(new Exception(String.valueOf(e))); } }).start();
                     });
                     return res;
                 case "localStatus":
-                    new Thread(() -> { try { res.complete(a.status(ar.optJSONArray("ids"))); } catch (Exception e) { res.completeExceptionally(e); } }).start();
+                    new Thread(() -> { try { res.complete(a.status(ar.optJSONArray("ids")).toString()); } catch (Exception e) { res.completeExceptionally(e); } }).start();
                     return res;
                 case "thumb":
                     new Thread(() -> res.complete(a.thumb(ar.optString("id")))).start();

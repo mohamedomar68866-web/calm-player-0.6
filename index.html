@@ -672,7 +672,7 @@ async function loadThumb(id){
 async function openPicker2(){
   $('#pick').classList.remove('hide');$('#picklist').innerHTML='';$('#pickmsg').textContent='بجيب ملفات الموبايل… (لو طلب إذن الوصول للصور والفيديوهات والصوت، اختار سماح)';
   let items=[];
-  try{items=await native('localList')}catch(e){$('#pickmsg').textContent=String(e.message).includes('denied')?'محتاج إذن الوصول للفيديوهات والصوت عشان أعرض ملفاتك. افتح إعدادات التطبيق وفعّله، وجرب تاني.':'مقدرتش أجيب الملفات.';return}
+  try{items=await native('localList')}catch(e){$('#pickmsg').textContent=String(e.message).includes('denied')?'محتاج إذن الوصول للفيديوهات والصوت عشان أعرض ملفاتك. افتح إعدادات التطبيق وفعّله، وجرب تاني.':'مقدرتش أجيب الملفات. ('+String(e.message||e).slice(0,160)+')';return}
   $('#pickmsg').textContent=items.length?'دوس + جنب أي ملف عشان تضيفه. الملف ما بيتنسخش، فمش بياخد مساحة زيادة.':'مفيش فيديوهات أو ملفات صوت على الموبايل.';
   $('#picklist').innerHTML=items.map(x=>`<li data-p="${esc(x.id)}"><span class="th sm" data-th="${esc(x.id)}"></span><span class="tx" style="flex:1;min-width:0;padding:8px 10px"><span class="t" style="white-space:normal">${esc(x.name)}</span><span class="m"><span class="tag">${x.kind==='audio'?'صوت':'فيديو'}</span>${mb(x.size||0)}${x.dur?' · '+fmt(x.dur/1000):''}</span></span><button class="add" ${links[x.id]?'disabled':''} aria-label="أضف">${links[x.id]?'✓':'+'}</button></li>`).join('');
   window.__pickItems={};items.forEach(x=>window.__pickItems[x.id]=x);

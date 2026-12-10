@@ -68,7 +68,9 @@ function channelUrl(input) {
 async function handle({ op, args }) {
   if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb') {
     // handled by the app itself (phone files and the built-in player)
-    return browser.runtime.sendNativeMessage('calm', { op, args: args || {} });
+    const r = await browser.runtime.sendNativeMessage('calm', { op, args: args || {} });
+    if (typeof r === 'string' && (op === 'localList' || op === 'localStatus')) return JSON.parse(r);
+    return r;
   }
 
   if (op === 'resolveChannel') {
