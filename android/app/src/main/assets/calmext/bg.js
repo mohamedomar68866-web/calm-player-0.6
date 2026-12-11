@@ -14,16 +14,38 @@ function decode(s) {
 }
 
 function initialData(html) {
-  const key = html.indexOf('ytInitialData');
-  if (key < 0) throw new Error('nodata');
-  const start = html.indexOf('{', key);
+  // Desktop YouTube writes ytInitialData = {...}; mobile YouTube (m.youtube.com) writes an escaped JS string '\x7b...'
+  const m = /(?:(?:var|let|const)\s+ytInitialData|window\[['"]ytInitialData['"]\])\s*=\s*/.exec(html);
+  let i = m ? m.index + m[0].length : html.indexOf('ytInitialData');
+  if (i < 0) throw new Error('nodata');
+  if (!m) { const eq = html.indexOf('=', i); if (eq < 0) throw new Error('nodata'); i = eq + 1; }
+  while (i < html.length && /\s/.test(html[i])) i++;
+  const q = html[i];
+  if (q === "'" || q === '"') {
+    let j = i + 1;
+    while (j < html.length) {
+      const ch = html[j];
+      if (ch === '\\') { j += 2; continue; }
+      if (ch === q) break;
+      j++;
+    }
+    if (j >= html.length) throw new Error('nodata');
+    const raw = html.slice(i + 1, j).replace(/\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|.)/g, (_, e) => {
+      if (e[0] === 'x') return String.fromCharCode(parseInt(e.slice(1), 16));
+      if (e[0] === 'u') return e[1] === '{' ? String.fromCodePoint(parseInt(e.slice(2, -1), 16)) : String.fromCharCode(parseInt(e.slice(1), 16));
+      return { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' }[e] || e;
+    });
+    return JSON.parse(raw);
+  }
+  const start = html.indexOf('{', i);
+  if (start < 0) throw new Error('nodata');
   let depth = 0, inStr = false, esc = false;
-  for (let i = start; i < html.length; i++) {
-    const ch = html[i];
+  for (let j = start; j < html.length; j++) {
+    const ch = html[j];
     if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
     if (ch === '"') inStr = true;
     else if (ch === '{') depth++;
-    else if (ch === '}') { depth--; if (depth === 0) return JSON.parse(html.slice(start, i + 1)); }
+    else if (ch === '}') { depth--; if (depth === 0) return JSON.parse(html.slice(start, j + 1)); }
   }
   throw new Error('nodata');
 }
@@ -95,6 +117,11 @@ async function handle({ op, args }) {
     try { html = await getText('https://www.youtube.com/channel/' + args.id + tab); }
     catch (e) { if (op === 'channelCourses') return []; throw e; }
     const data = initialData(html);
+    const tabs = data.contents && (data.contents.singleColumnBrowseResultsRenderer || data.contents.twoColumnBrowseResultsRenderer);
+    const sel = tabs && Array.isArray(tabs.tabs) && tabs.tabs.find((t) => t && t.tabRenderer && t.tabRenderer.selected);
+    const selUrl = sel && sel.tabRenderer && sel.tabRenderer.endpoint && sel.tabRenderer.endpoint.commandMetadata && sel.tabRenderer.endpoint.commandMetadata.webCommandMetadata && sel.tabRenderer.endpoint.commandMetadata.webCommandMetadata.url;
+    if (selUrl && !new RegExp(tab + '(?:[?#]|$)').test(selUrl)) return [];
+    const root = (sel && sel.tabRenderer && sel.tabRenderer.content) || data;
     const out = [], seen = new Set();
     const add = (id, title, thumb, count) => {
       if (id && /^[\w-]{10,}$/.test(id) && !seen.has(id)) { seen.add(id); out.push({ id, title: title || '', thumb: thumb || '', count: count || '' }); }
@@ -107,11 +134,11 @@ async function handle({ op, args }) {
         const md = l.metadata && l.metadata.lockupMetadataViewModel;
         add(l.contentId, text(md && md.title), firstImage(l.contentImage), countText(l.contentImage));
       } else if (typeof o.playlistId === 'string' && (o.title || o.shortBylineText) && !o.videoId) {
-        const n = text(o.videoCountShortText) || text(o.videoCountText) || (o.videoCount ? o.videoCount + ' فيديو' : '');
+        const n = text(o.videoCountText) || text(o.videoCountShortText) || (o.videoCount ? o.videoCount + ' فيديو' : '');
         add(o.playlistId, text(o.title), firstImage(o.thumbnail || o.thumbnails || o.thumbnailRenderer), n);
       }
       for (const k in o) walk(o[k], d + 1);
-    })(data, 0);
+    })(root, 0);
     return out;
   }
 
