@@ -8,7 +8,8 @@
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#0e1311">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<!-- loaded without blocking the page: offline (or on a hanging connection) the app shows at once with the system font -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{--bg:#f2f4f3;--fg:#16201c;--mut:#55625c;--line:#d5dcd8;--acc:#0f5c4d;--on:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#0e1311;--fg:#e6ece8;--mut:#8b9993;--line:#243029;--acc:#5fc7ae;--on:#0e1311}}
