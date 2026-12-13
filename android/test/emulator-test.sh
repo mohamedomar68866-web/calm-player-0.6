@@ -36,7 +36,10 @@ net(){ # on|off
   else adb shell cmd connectivity airplane-mode disable; adb shell svc wifi enable; adb shell svc data enable; fi
   sleep 6
 }
-online(){ adb shell ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; }
+# (ping can't be used: the test machines block it)
+online(){ ! adb shell dumpsys connectivity | grep -m1 'Active default network' | grep -q none; }
+# what the screen says, for the log
+texts(){ echo "[screen $1]"; dump | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -40; }
 # waits until the page saved to the app after mark $1 (so the page ran and talked to the app)
 wait_saved(){ local i; for i in $(seq 1 60); do [ "$(state_at)" -gt "$1" ] && return 0; sleep 2; done; return 1; }
 start_app(){ adb shell am force-stop $PKG; adb shell am start -W -n $ACT >/dev/null; local i; for i in $(seq 1 45); do dump | grep -q 'أوفلاين' && return 0; sleep 2; done; return 1; }
@@ -56,7 +59,7 @@ check "start screen shows" 'start_app'
 shot 01-start-screen
 tap_text 'أوفلاين'
 check "offline page opened and talked to the app with no network" 'wait_saved 1000'
-sleep 4; shot 02-offline-no-network
+sleep 4; shot 02-offline-no-network; texts offline
 check "the app still has the saved note" 'state | grep -q SEEDNOTE-123'
 A1=$(state_at)
 dump > $OUT/02-screen.xml
@@ -69,7 +72,7 @@ if tap_text 'افتح أونلاين'; then log "tapped the in-page button"; els
   log "in-page button not visible to the test tools; switching from the start screen instead"
   start_app; tap_text 'أونلاين'; fi
 check "online page opened and saved to the app" 'wait_saved $A1'
-sleep 6; shot 03-online
+sleep 6; shot 03-online; texts online
 check "the note survived the switch to online" 'state | grep -q SEEDNOTE-123'
 A2=$(state_at)
 
@@ -77,7 +80,7 @@ echo "--- 3: no network again, back to offline"
 net off
 start_app; tap_text 'أوفلاين'
 check "offline again saved to the app" 'wait_saved $A2'
-sleep 4; shot 04-offline-again
+sleep 4; shot 04-offline-again; texts offline-again
 check "the note survived switching back" 'state | grep -q SEEDNOTE-123'
 dump > $OUT/04-screen.xml
 
@@ -89,5 +92,8 @@ check "says to choose offline when online can't open" '[ $ok = 0 ]'
 
 state > $OUT/page-state.json
 adb logcat -d > $OUT/logcat.txt
+echo "[app state]"; cat $OUT/page-state.json; echo
+echo "[log lines from the app and its pages]"
+grep -iE 'calm|GeckoConsole|console\.|JavaScript|uncaught' $OUT/logcat.txt | grep -viE 'gralloc|EGL' | tail -60
 log "failures: $FAILS"
 exit $FAILS

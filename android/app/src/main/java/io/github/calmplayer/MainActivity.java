@@ -570,9 +570,12 @@ public class MainActivity extends Activity {
             if (a == null || !(message instanceof JSONObject)) return GeckoResult.fromException(new Exception("noapp"));
             JSONObject m = (JSONObject) message;
             String op = m.optString("op");
-            // switching modes and the shared data are only for the app's own two pages
+            // switching modes and the shared data are only for the app's own two pages. Every request
+            // reaches the app from the built-in helper's background script (so sender.url is the helper's,
+            // not the page's); the helper checks which page asked and says so in "page".
+            String page = m.optString("page");
             if ((op.equals("mode") || op.equals("stateGet") || op.equals("stateSave"))
-                    && (sender == null || sender.url == null || !(sender.url.startsWith(HOME) || sender.url.startsWith(LocalServer.home()))))
+                    && !(page.equals(ONLINE) || page.equals(OFFLINE)))
                 return GeckoResult.fromException(new Exception("denied"));
             JSONObject args = m.optJSONObject("args");
             if (args == null) args = new JSONObject();
@@ -637,7 +640,7 @@ public class MainActivity extends Activity {
                 }
                 case "stateGet": {
                     // the page's data (history, lists, «ملفاتي» …), shared by the online site and the offline copy
-                    if (sender.url.startsWith(HOME)) a.ui.post(a::pageAlive); // the online page is up and running
+                    if (ONLINE.equals(page)) a.ui.post(a::pageAlive); // the online page is up and running
                     new Thread(() -> res.complete(a.readState())).start();
                     return res;
                 }

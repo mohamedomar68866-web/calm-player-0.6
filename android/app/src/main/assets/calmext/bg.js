@@ -1,6 +1,16 @@
 // Reads public channel pages from YouTube (no API key). Only answers Calm Player's own content script.
-browser.runtime.onMessage.addListener((msg) =>
-  handle(msg || {}).then((data) => ({ data }), (e) => ({ error: String((e && e.message) || e) })));
+browser.runtime.onMessage.addListener((msg, sender) =>
+  handle(msg || {}, pageOf(sender)).then((data) => ({ data }), (e) => ({ error: String((e && e.message) || e) })));
+
+// Which of the app's two pages sent this (the browser sets sender.url, the page can't fake it).
+// The app itself only sees this helper as the sender, so it relies on this answer for the requests
+// that switch modes or touch the shared data.
+function pageOf(sender) {
+  const u = String((sender && sender.url) || '');
+  if (u.startsWith('https://mohamedomar68866-web.github.io/calm-player-0.6/')) return 'online';
+  if (/^http:\/\/127\.0\.0\.1:4713[01]\//.test(u)) return 'offline';
+  return '';
+}
 
 async function getText(url) {
   const r = await fetch(url, { credentials: 'include', headers: { 'Accept-Language': 'ar,en;q=0.8' } });
@@ -87,11 +97,12 @@ function channelUrl(input) {
   return null;
 }
 
-async function handle({ op, args }) {
+async function handle({ op, args }, page) {
   if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb' || op === 'dlStart' || op === 'dlStatus' || op === 'dlCancel' || op === 'dlOptions' || op === 'dlDone' || op === 'dlAck'
     || op === 'mode' || op === 'stateGet' || op === 'stateSave') {
     // handled by the app itself (phone files and the built-in player)
-    const r = await browser.runtime.sendNativeMessage('calm', { op, args: args || {} });
+    if ((op === 'mode' || op === 'stateGet' || op === 'stateSave') && !page) throw new Error('denied');
+    const r = await browser.runtime.sendNativeMessage('calm', { op, args: args || {}, page });
     if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions' || op === 'dlDone' || op === 'stateGet' || op === 'stateSave')) return JSON.parse(r);
     return r;
   }
