@@ -84,11 +84,11 @@ sleep 4; shot 04-offline-again; texts offline-again
 check "the note survived switching back" 'state | grep -q SEEDNOTE-123'
 dump > $OUT/04-screen.xml
 
-echo "--- 4: online with no network brings the start screen back"
+echo "--- 4: online with no network opens the copy saved last time (the Dec 12 fix)"
 start_app; tap_text 'أونلاين'
-ok=1; for i in $(seq 1 15); do dump | grep -q 'اختار «أوفلاين»' && { ok=0; break; }; sleep 2; done
-shot 05-online-no-network
-check "says to choose offline when online can't open" '[ $ok = 0 ]'
+ok=1; for i in $(seq 1 30); do t=$(dump); echo "$t" | grep -q 'إنت في الوضع الأونلاين' && { ok=0; break; }; echo "$t" | grep -q 'اختار «أوفلاين»' && { ok=2; break; }; sleep 2; done
+shot 05-online-no-network; texts online-no-network
+check "online opens with no network from the saved copy" '[ $ok = 0 ]'
 
 state > $OUT/page-state.json
 adb logcat -d > $OUT/logcat.txt
