@@ -643,7 +643,13 @@ public class MainActivity extends Activity {
                 }
                 case "stateSave": {
                     new Thread(() -> {
-                        try { a.writeState(ar.optLong("at"), ar.optJSONObject("data")); res.complete(Boolean.TRUE); }
+                        try {
+                            long v = a.writeState(ar.optLong("at"), ar.has("base") ? ar.optLong("base") : -1, ar.optJSONObject("data"));
+                            JSONObject out = new JSONObject();
+                            out.put("saved", v > 0);
+                            if (v > 0) out.put("at", v);
+                            res.complete(out.toString());
+                        }
                         catch (Exception e) { res.completeExceptionally(e); }
                     }).start();
                     return res;
@@ -666,18 +672,25 @@ public class MainActivity extends Activity {
         }
     }
 
-    synchronized void writeState(long at, JSONObject data) throws Exception {
+    /**
+     * Saves the page's data and returns its new version number, or 0 when it was not saved because
+     * the other mode saved a copy this page hasn't seen (base = the version the page last had; the page
+     * then takes that copy in and saves again). The version only grows, whatever the phone's clock says.
+     * base -1: an older page that doesn't send it, which keeps the old rule (newer time wins).
+     */
+    synchronized long writeState(long at, long base, JSONObject data) throws Exception {
         if (data == null || at <= 0) throw new Exception("bad");
-        try {
-            JSONObject old = new JSONObject(readState());
-            if (old.optLong("at") > at) return; // never replace newer data with older
-        } catch (Exception ignored) {}
+        long oldAt = 0;
+        try { oldAt = new JSONObject(readState()).optLong("at"); } catch (Exception ignored) {}
+        if (base < 0 ? oldAt > at : (oldAt > 0 && base != oldAt)) return 0;
+        long v = Math.max(at, oldAt + 1);
         JSONObject o = new JSONObject();
-        o.put("at", at);
+        o.put("at", v);
         o.put("data", data);
         File tmp = new File(getFilesDir(), "page-state.json.tmp"), f = new File(getFilesDir(), "page-state.json");
         try (OutputStream out = new FileOutputStream(tmp)) { out.write(o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
         if (!tmp.renameTo(f)) throw new Exception("save");
+        return v;
     }
 
     /** "v123" = video 123, "a45" = audio 45 in the phone's media library. */

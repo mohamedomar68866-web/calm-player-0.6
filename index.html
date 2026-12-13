@@ -1153,6 +1153,7 @@ function reloadState(){
 /* merge: the first time this side meets the app's copy, keep both (its own entries win); otherwise the newer copy replaces */
 function applyState(data,merge){
   SYNC.forEach(k=>{
+    if(!(k in data))return; // a version of the page that doesn't know this key yet must not erase it
     const r=data[k];if(r!=null&&typeof r!=='string')return;
     try{
       if(!merge){if(r==null)localStorage.removeItem(k);else localStorage.setItem(k,r);return}
@@ -1165,22 +1166,37 @@ function applyState(data,merge){
   });
   reloadState();
 }
-async function syncPull(){
-  let s;try{s=await native('stateGet')}catch(e){return false} // an older app doesn't have modes
+/* 'old' = an older app without modes, false = couldn't read now (try again), true = done.
+   calm-sync-at is the version of the app's copy this page last had (the app numbers the versions). */
+async function syncPull(mergeAll){
+  let s;try{s=await native('stateGet')}catch(e){return String(e&&e.message)==='denied'?'old':false}
   const mine=lsGet('calm-sync-at');
-  if(s&&s.data&&typeof s.data==='object'){
-    if(mine===null)applyState(s.data,true);
-    else if(+s.at>+mine){applyState(s.data,false);try{localStorage.setItem('calm-sync-at',String(s.at))}catch(e){}}
+  if(s&&s.data&&typeof s.data==='object'&&String(s.at)!==mine){
+    // first contact, a conflict, or a mark that doesn't fit: keep both sides; otherwise the newer copy replaces
+    applyState(s.data,mine===null||mergeAll||+s.at<+mine);
+    try{localStorage.setItem('calm-sync-at',String(s.at))}catch(e){}
   }
   return true;
 }
-async function syncPush(force){
+let pushing=null;
+function syncPush(force){
+  // one save at a time, so two saves can't both claim the same version
+  const run=()=>pushOnce(force,0);
+  pushing=(pushing||Promise.resolve()).then(run,run);
+  return pushing;
+}
+async function pushOnce(force,tries){
   if(!syncReady)return false;
   const data={};SYNC.forEach(k=>data[k]=lsGet(k));
   const sig=JSON.stringify(data);if(!force&&sig===lastSig)return true;
-  const at=Date.now();
-  try{await native('stateSave',{at,data})}catch(e){return false}
-  lastSig=sig;try{localStorage.setItem('calm-sync-at',String(at))}catch(e){}
+  const at=Date.now(),base=+lsGet('calm-sync-at')||0;
+  let r;try{r=await native('stateSave',{at,base,data})}catch(e){return false}
+  if(r&&r.saved===false){
+    // the app has a copy this page hasn't seen yet: take it in (keeping this side's data too), then save both
+    if(tries>=2||await syncPull(true)!==true)return false;
+    return pushOnce(true,tries+1);
+  }
+  lastSig=sig;try{localStorage.setItem('calm-sync-at',String(r&&r.at?r.at:at))}catch(e){}
   return true;
 }
 /* save to the app shortly after every change, so switching modes from the app side loses nothing */
@@ -1199,14 +1215,22 @@ function needNet(){
 }
 $('#modebtn').onclick=async()=>{
   const b=$('#modebtn');b.disabled=true;
-  /* switch only once the app has this side's latest data, or it would be lost */
-  if(!await syncPush(true)){b.disabled=false;const t=$('#modetxt');t.textContent='مقدرتش أحفظ بياناتك قبل ما أقلب. جرب تاني.';clearTimeout(needNet.t);needNet.t=setTimeout(modeText,5000);return}
+  /* switch only once the app has this side's latest data, or it would be lost
+     (if the app's copy could never be read, nothing was shared yet, and this side keeps its own data) */
+  if(syncReady&&!await syncPush(true)){b.disabled=false;const t=$('#modetxt');t.textContent='مقدرتش أحفظ بياناتك قبل ما أقلب. جرب تاني.';clearTimeout(needNet.t);needNet.t=setTimeout(modeText,5000);return}
   try{await native('mode',{to:OFFLINE_COPY?'online':'offline'})}catch(e){b.disabled=false}
 };
 async function onNative(){
   if(nativeInit||!NATIVE())return;nativeInit=true;
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){} // the app allows it without asking
-  if(!await syncPull())return;
+  /* the first read can fail (the app still starting); keep trying instead of leaving the two modes apart */
+  for(let i=0;;i++){
+    const p=await syncPull();
+    if(p==='old')return;
+    if(p)break;
+    if(!modeOn){modeOn=true;modeText();$('#modebar').classList.remove('hide')}
+    await new Promise(r=>setTimeout(r,Math.min(30000,2000*(i+1))));
+  }
   syncReady=true;await syncPush(true);
   modeOn=true;modeText();$('#modebar').classList.remove('hide');
   setInterval(()=>syncPush(),15000);

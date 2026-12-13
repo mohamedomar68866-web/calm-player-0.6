@@ -1,6 +1,18 @@
 plugins { id 'com.android.application' }
 
 def run = System.getenv('GITHUB_RUN_NUMBER') ?: '1'
+// The version Android compares when updating comes from the time of the commit (minutes since 2024),
+// not from GitHub's run counter: that counter starts again at 1 if the workflow or the repo changes,
+// and Android would then refuse the update, leaving only uninstalling, which erases all the app's data.
+// Every build of a newer commit gets a bigger number, and it is far above the old counter's numbers.
+def commitTime = { ->
+    try {
+        def p = ['git', '-C', rootProject.projectDir.parent, 'log', '-1', '--format=%ct'].execute()
+        def t = p.text.trim()
+        return p.waitFor() == 0 && t ? Long.parseLong(t) : 0L
+    } catch (Exception e) { return 0L }
+}()
+def code = commitTime > 1704067200L ? (int) ((commitTime - 1704067200L) / 60) : Integer.parseInt(run)
 
 android {
     namespace 'io.github.calmplayer'
@@ -9,7 +21,7 @@ android {
         applicationId 'io.github.mohamedomar68866.calmplayer'
         minSdk 26
         targetSdk 34
-        versionCode Integer.parseInt(run)
+        versionCode code
         versionName "3.${run}"
     }
     signingConfigs {
@@ -31,7 +43,7 @@ android {
     }
     splits {
         abi {
-            enable System.getenv('CI') != null
+            enable System.getenv('CI') != null && !project.hasProperty('allAbis') // allAbis: one APK for the test emulator
             reset()
             include 'arm64-v8a', 'armeabi-v7a'
             universalApk false

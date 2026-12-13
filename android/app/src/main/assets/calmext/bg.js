@@ -92,7 +92,7 @@ async function handle({ op, args }) {
     || op === 'mode' || op === 'stateGet' || op === 'stateSave') {
     // handled by the app itself (phone files and the built-in player)
     const r = await browser.runtime.sendNativeMessage('calm', { op, args: args || {} });
-    if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions' || op === 'dlDone' || op === 'stateGet')) return JSON.parse(r);
+    if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions' || op === 'dlDone' || op === 'stateGet' || op === 'stateSave')) return JSON.parse(r);
     return r;
   }
 
