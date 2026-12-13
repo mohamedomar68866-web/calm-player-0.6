@@ -133,10 +133,14 @@ form{margin-top:min(8vh,48px)}
 #brk h2{margin:0;font-size:22px;color:var(--fg)}
 #brkc{font-size:48px;font-weight:600;color:var(--mut);direction:ltr}
 #brk .go{flex:0 0 auto;min-width:200px}
+#modebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-12px 0 14px;font-size:15px;color:var(--mut)}
+#modebar span{flex:1;min-width:160px}
+#modebar .ghost{padding:8px 14px}
 </style>
 </head>
 <body>
 <section id="home"><main>
+  <div id="modebar" class="hide" role="status"><span id="modetxt"></span><button class="ghost" id="modebtn" type="button"></button></div>
   <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button><button role="tab" data-t="chan" aria-selected="false">قنوات محفوظة</button><button role="tab" data-t="off" aria-selected="false">ملفاتي</button></nav>
   <div id="tab-main">
   <div id="intro" class="hide">
@@ -226,6 +230,10 @@ form{margin-top:min(8vh,48px)}
 
 <div id="tmpwrap" aria-hidden="true" style="position:fixed;left:-9999px;top:0;width:200px;height:200px;overflow:hidden"></div>
 <script>
+const OFFLINE_COPY=location.hostname==='127.0.0.1'&&(location.port==='47130'||location.port==='47131'); // the app's own copy (47131 = test build) // the copy inside the Android app (offline mode)
+if(!OFFLINE_COPY&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+<script>
 const $=s=>document.querySelector(s), KEY='calm-player-history-v1';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=s=>{s=s|0;const h=s/3600|0,m=(s%3600)/60|0,x=s%60,p=n=>String(n).padStart(2,'0');return (h?h+':'+p(m):m)+':'+p(x)};
@@ -279,10 +287,13 @@ function apiReady(cb){
   apiQ.push(cb);
   window.onYouTubeIframeAPIReady=()=>{while(apiQ.length)apiQ.shift()()};
   if(!$('#yta')){const s=document.createElement('script');s.id='yta';s.src='https://www.youtube.com/iframe_api';
-    s.onerror=()=>{apiQ.length=0;updating=false;$('#msg').textContent='تعذر تحميل المشغل. تأكد من الإنترنت وجرب تاني.'};document.head.appendChild(s)}
+    /* on a connection that hangs the script never fails, so stop waiting after a while; the next try loads it again */
+    const fail=()=>{clearTimeout(s.t);if(window.YT&&YT.Player)return;s.remove();try{delete window.YT}catch(e){window.YT=undefined}apiQ.length=0;updating=false;$('#msg').textContent='تعذر تحميل المشغل. تأكد من الإنترنت وجرب تاني.'};
+    s.onerror=fail;s.t=setTimeout(fail,15000);document.head.appendChild(s)}
 }
 
 function play(p){
+  if(OFFLINE_COPY){needNet();return}
   if(window.dlCheck)dlCheck();
   {const o=document.getElementById('dlopts');if(o)o.classList.add('hide')}
   const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
@@ -848,7 +859,8 @@ async function putMeta(m){return tx(['meta'],'readwrite',t=>{t.objectStore('meta
 async function getBlob(id){return tx(['blobs'],'readonly',t=>req(t.objectStore('blobs').get(id)))}
 async function addOffline({blob,title,vid,kind}){
   let thumb=null;
-  if(vid){try{const r=await fetch('https://i.ytimg.com/vi/'+vid+'/mqdefault.jpg');if(r.ok)thumb=await r.blob()}catch(e){}}
+  if(vid){const ac=new AbortController(),to=setTimeout(()=>ac.abort(),5000);
+    try{const r=await fetch('https://i.ytimg.com/vi/'+vid+'/mqdefault.jpg',{signal:ac.signal});if(r.ok)thumb=await r.blob()}catch(e){}clearTimeout(to)}
   const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const m={id,title,vid:vid||null,kind,size:blob.size,type:blob.type,added:Date.now(),t:0,dur:0,thumb:!!thumb};
   await tx(['meta','blobs'],'readwrite',t=>{t.objectStore('meta').put(m);t.objectStore('blobs').put({file:blob,thumb},id)});
@@ -857,7 +869,8 @@ async function addOffline({blob,title,vid,kind}){
 }
 const urls=[];
 async function renderOff(){
-  let list=[];try{list=await allMeta()}catch(e){$('#olist').innerHTML='<p class="mut">المتصفح ده مش بيسمح بالتخزين.</p>';return}
+  /* the phone files (app) don't need the page's own storage, so still show them if it's unavailable */
+  let list=[];try{list=await allMeta()}catch(e){if(!NATIVE()){$('#olist').innerHTML='<p class="mut">المتصفح ده مش بيسمح بالتخزين.</p>';return}}
   while(urls.length)URL.revokeObjectURL(urls.pop());
   list.sort((a,b)=>b.added-a.added);
   const thumbs={};
@@ -866,11 +879,15 @@ async function renderOff(){
   let st={};if(lk.length){try{st=await native('localStatus',{ids:lk.map(x=>x.id)})}catch(e){}}
   const lkHtml=lk.map(x=>{const s1=st[x.id]||{},dur=(s1.dur||0)/1000,t=(s1.pos||0)/1000,pct=dur?Math.min(100,t/dur*100|0):0;
     return `<li data-l="${esc(x.id)}"><button class="item hi"><span class="th" data-th="${esc(x.id)}"><i style="width:${s1.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(x.name)}</span><span class="m"><span class="tag">${x.kind==='audio'?'صوت':'فيديو'}</span>${s1.exists===false?'الملف اتمسح أو اتنقل':mb(x.size||0)+(dur?' · '+(s1.done?'خلصت':t?'وقفت عند '+fmt(t)+' من '+fmt(dur):fmt(dur)):'')}</span></span></button><button class="del" aria-label="شيل من ملفاتي">×</button></li>`}).join('');
-  $('#olist').innerHTML=lkHtml+(list.length?list.map(m=>{
+  /* files that older versions kept inside the page belong to the online site's storage, so offline mode can't open them */
+  let oldNote='',nOld=null;try{nOld=localStorage.getItem('calm-oldfiles')}catch(e){}
+  if(NATIVE()&&!OFFLINE_COPY){if(nOld!==String(list.length))try{localStorage.setItem('calm-oldfiles',String(list.length))}catch(e){}}
+  else if(OFFLINE_COPY&&+nOld>0&&!list.length)oldNote='<p class="mut">عندك '+(+nOld)+' ملف قديم محفوظ جوه الوضع الأونلاين بس. افتح أونلاين عشان تشغّلهم.</p>';
+  $('#olist').innerHTML=oldNote+lkHtml+(list.length?list.map(m=>{
     const src=thumbs[m.id]||(m.vid?'https://i.ytimg.com/vi/'+m.vid+'/mqdefault.jpg':'');
     const pct=m.dur?Math.min(100,m.t/m.dur*100|0):0;
     return `<li data-k="${esc(m.id)}"><button class="item hi"><span class="th">${src?`<img src="${esc(src)}" alt="" onerror="this.style.visibility='hidden'">`:''}<i style="width:${m.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(m.title)}</span><span class="m"><span class="tag">${m.kind==='audio'?'صوت':'فيديو'}</span>${mb(m.size)}${m.dur?' · '+(m.done?'خلصت':'وقفت عند '+fmt(m.t)+' من '+fmt(m.dur)):''}</span></span></button><button class="del" aria-label="احذف التنزيل">×</button></li>`}).join('')
-    :(lk.length?'':'<p class="mut">مفيش ملفات لسه. ضيف ملف صوت أو فيديو من جهازك بالزرار اللي فوق.</p>'));
+    :(lk.length||oldNote?'':'<p class="mut">مفيش ملفات لسه. ضيف ملف صوت أو فيديو من جهازك بالزرار اللي فوق.</p>'));
   lk.forEach(x=>loadThumb(x.id));
   try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();$('#ospace').textContent='المساحة المستخدمة: '+mb(e.usage||0)+' من حوالي '+mb(e.quota||0)+' متاحة للتطبيق.'}}catch(e){}
 }
@@ -1115,12 +1132,96 @@ window.calmBack=()=>{
   if(!$('#tab-main').classList.contains('hide'))return false;
   tab('main');return true;
 };
+/* ---------- offline / online mode (Android app) ----------
+   The app opens either this site (online) or its own copy of this page (offline, on 127.0.0.1).
+   Those are two separate web origins with separate storage, so the page copies its data to the app
+   whenever it changes, and the other one takes the newer copy when it opens. */
+const SYNC=BK.concat(['calm-local','calm-break','calm-oldfiles']);
+let syncReady=false,lastSig='',modeOn=false,nativeInit=false;
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+function reloadState(){
+  try{hist=JSON.parse(lsGet(KEY))||{}}catch(e){hist={}}
+  try{saved=JSON.parse(lsGet(SK))||{}}catch(e){saved={}}
+  try{chans=JSON.parse(lsGet(CK))||{}}catch(e){chans={}}
+  try{titles=JSON.parse(lsGet('calm-titles'))||{}}catch(e){titles={}}
+  try{links=JSON.parse(lsGet(LK))||{}}catch(e){links={}}
+  prog=ld(PK);speeds=ld(SPK);notes=ld(NK);seedProg();
+  $('#brkon').checked=brkOn();
+  render();renderChans();showIntro();
+  if(!$('#tab-off').classList.contains('hide'))renderOff();
+}
+/* merge: the first time this side meets the app's copy, keep both (its own entries win); otherwise the newer copy replaces */
+function applyState(data,merge){
+  SYNC.forEach(k=>{
+    const r=data[k];if(r!=null&&typeof r!=='string')return;
+    try{
+      if(!merge){if(r==null)localStorage.removeItem(k);else localStorage.setItem(k,r);return}
+      if(r==null)return;
+      const l=localStorage.getItem(k);
+      if(l==null){localStorage.setItem(k,r);return}
+      const a=JSON.parse(l),b=JSON.parse(r);
+      if(a&&b&&typeof a==='object'&&typeof b==='object'&&!Array.isArray(a)&&!Array.isArray(b))localStorage.setItem(k,JSON.stringify(Object.assign(b,a)));
+    }catch(e){}
+  });
+  reloadState();
+}
+async function syncPull(){
+  let s;try{s=await native('stateGet')}catch(e){return false} // an older app doesn't have modes
+  const mine=lsGet('calm-sync-at');
+  if(s&&s.data&&typeof s.data==='object'){
+    if(mine===null)applyState(s.data,true);
+    else if(+s.at>+mine){applyState(s.data,false);try{localStorage.setItem('calm-sync-at',String(s.at))}catch(e){}}
+  }
+  return true;
+}
+async function syncPush(force){
+  if(!syncReady)return false;
+  const data={};SYNC.forEach(k=>data[k]=lsGet(k));
+  const sig=JSON.stringify(data);if(!force&&sig===lastSig)return true;
+  const at=Date.now();
+  try{await native('stateSave',{at,data})}catch(e){return false}
+  lastSig=sig;try{localStorage.setItem('calm-sync-at',String(at))}catch(e){}
+  return true;
+}
+/* save to the app shortly after every change, so switching modes from the app side loses nothing */
+{const SS=new Set(SYNC),P=Storage.prototype,set=P.setItem,rm=P.removeItem;let t=0;
+  const soon=k=>{if(syncReady&&SS.has(k)){clearTimeout(t);t=setTimeout(()=>syncPush(),700)}};
+  P.setItem=function(k,v){set.call(this,k,v);if(this===localStorage)soon(String(k))};
+  P.removeItem=function(k){rm.call(this,k);if(this===localStorage)soon(String(k))};}
+function modeText(){
+  $('#modetxt').textContent=OFFLINE_COPY?'إنت في الوضع الأوفلاين: ملفاتي شغّالة من غير نت، ويوتيوب محتاج نت.':'إنت في الوضع الأونلاين.';
+  $('#modebtn').textContent=OFFLINE_COPY?'افتح أونلاين':'افتح أوفلاين';
+}
+function needNet(){
+  if(!modeOn){alert('ده محتاج نت. افتح التطبيق في الوضع الأونلاين.');return}
+  show('home');const t=$('#modetxt');t.textContent='ده محتاج نت. دوس «افتح أونلاين».';t.style.color='var(--fg)';
+  clearTimeout(needNet.t);needNet.t=setTimeout(()=>{t.style.color='';modeText()},5000);
+}
+$('#modebtn').onclick=async()=>{
+  const b=$('#modebtn');b.disabled=true;
+  /* switch only once the app has this side's latest data, or it would be lost */
+  if(!await syncPush(true)){b.disabled=false;const t=$('#modetxt');t.textContent='مقدرتش أحفظ بياناتك قبل ما أقلب. جرب تاني.';clearTimeout(needNet.t);needNet.t=setTimeout(modeText,5000);return}
+  try{await native('mode',{to:OFFLINE_COPY?'online':'offline'})}catch(e){b.disabled=false}
+};
+async function onNative(){
+  if(nativeInit||!NATIVE())return;nativeInit=true;
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){} // the app allows it without asking
+  if(!await syncPull())return;
+  syncReady=true;await syncPush(true);
+  modeOn=true;modeText();$('#modebar').classList.remove('hide');
+  setInterval(()=>syncPush(),15000);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)syncPush()});
+addEventListener('pagehide',()=>syncPush());
+try{new MutationObserver(onNative).observe(document.documentElement,{attributes:true,attributeFilter:['data-calm-app']})}catch(e){}
+addEventListener('load',onNative);setTimeout(onNative,0);setTimeout(onNative,1500);
+
 showIntro();
 render();
 const sp=new URLSearchParams(location.search);
+if(OFFLINE_COPY)tab('off');
 const shared=[sp.get('url'),sp.get('text')].filter(Boolean).join(' ');
 if(shared){history.replaceState(null,'',location.pathname);submit(shared)}
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>

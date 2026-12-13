@@ -1,11 +1,14 @@
 // Marks the page as running inside the Calm Player app, and relays its requests to bg.js.
 (function () {
+  // on this phone, only the app's own offline copy (47131 = test build), not any other local page
+  if (location.hostname === '127.0.0.1' && location.port !== '47130' && location.port !== '47131') return;
   const mark = () => { if (document.documentElement) { document.documentElement.dataset.calmApp = '1'; return true; } return false; };
   if (!mark()) new MutationObserver((m, o) => { if (mark()) o.disconnect(); }).observe(document, { childList: true });
 
   // only these requests may reach the helper and the phone; anything else is refused
   const OPS = new Set(['clipboard', 'resolveChannel', 'channelPlaylists', 'channelCourses', 'isShorts',
-    'localList', 'localStatus', 'localPlay', 'thumb', 'dlOptions', 'dlStart', 'dlStatus', 'dlCancel', 'dlDone', 'dlAck']);
+    'localList', 'localStatus', 'localPlay', 'thumb', 'dlOptions', 'dlStart', 'dlStatus', 'dlCancel', 'dlDone', 'dlAck',
+    'mode', 'stateGet', 'stateSave']);
 
   window.addEventListener('message', async (e) => {
     if (e.source !== window || e.origin !== location.origin || !e.data || e.data.calm !== 'req') return;

@@ -47,6 +47,35 @@ android {
     }
 }
 
+// The page itself (index.html and its files at the top of the repo) also ships inside the app, in assets/web,
+// so offline mode works with no internet at all (see LocalServer.java).
+abstract class CopyWebTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getPages()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void copyPages() {
+        def dir = new File(outputDir.get().asFile, 'web')
+        dir.deleteDir()
+        dir.mkdirs()
+        pages.files.each { f -> java.nio.file.Files.copy(f.toPath(), new File(dir, f.name).toPath()) }
+    }
+}
+
+def copyWeb = tasks.register('copyWeb', CopyWebTask) {
+    pages.from(['index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'].collect { rootProject.file("../$it") })
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyWeb, { it.outputDir })
+    }
+}
+
 dependencies {
     implementation 'org.mozilla.geckoview:geckoview:150.0.20260511200624'
     implementation 'androidx.media3:media3-exoplayer:1.5.1'

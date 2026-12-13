@@ -88,10 +88,11 @@ function channelUrl(input) {
 }
 
 async function handle({ op, args }) {
-  if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb' || op === 'dlStart' || op === 'dlStatus' || op === 'dlCancel' || op === 'dlOptions' || op === 'dlDone' || op === 'dlAck') {
+  if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb' || op === 'dlStart' || op === 'dlStatus' || op === 'dlCancel' || op === 'dlOptions' || op === 'dlDone' || op === 'dlAck'
+    || op === 'mode' || op === 'stateGet' || op === 'stateSave') {
     // handled by the app itself (phone files and the built-in player)
     const r = await browser.runtime.sendNativeMessage('calm', { op, args: args || {} });
-    if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions' || op === 'dlDone')) return JSON.parse(r);
+    if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions' || op === 'dlDone' || op === 'stateGet')) return JSON.parse(r);
     return r;
   }
 

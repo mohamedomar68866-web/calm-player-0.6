@@ -16,6 +16,11 @@ import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.view.Gravity;
+import android.graphics.drawable.GradientDrawable;
 
 import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.ContentBlocking;
@@ -71,13 +76,153 @@ public class MainActivity extends Activity {
     GeckoSession.PromptDelegate.FilePrompt pendingFile;
     GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult;
 
+    /* ---------- offline / online mode ---------- */
+    static final String ONLINE = "online", OFFLINE = "offline";
+    static String mode; // kept while the app's process lives, so a restart after a crash doesn't ask again
+    View chooser;
+    TextView chooserMsg;
+    String pageUrl = "";
+    int pageSeq;
+    /** Online, a page that hasn't shown after a while (no internet, or a connection that hangs) brings the choice back. */
+    final Runnable stuck = () -> { if (ONLINE.equals(mode)) showChooser("الصفحة مش راضية تفتح. لو مفيش نت، اختار «أوفلاين»."); };
+
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    View buildChooser() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(Color.parseColor("#0e1311"));
+        box.setPadding(dp(28), dp(28), dp(28), dp(28));
+        box.setClickable(true); // the page under it can't be touched while it shows
+        TextView t = new TextView(this);
+        t.setText("مشغل هادئ");
+        t.setTextColor(Color.parseColor("#e6ece8"));
+        t.setTextSize(26);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+        TextView sub = new TextView(this);
+        sub.setText("تفتح إزاي المرة دي؟");
+        sub.setTextColor(Color.parseColor("#8b9993"));
+        sub.setTextSize(17);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(8), 0, dp(24));
+        box.addView(sub);
+        box.addView(choiceButton("أوفلاين", "ملفاتي والتحميلات، من غير نت", true, v -> openMode(OFFLINE, null)));
+        box.addView(choiceButton("أونلاين", "يوتيوب والقوائم والقنوات", false, v -> openMode(ONLINE, null)));
+        chooserMsg = new TextView(this);
+        chooserMsg.setTextColor(Color.parseColor("#e0b45c"));
+        chooserMsg.setTextSize(15);
+        chooserMsg.setGravity(Gravity.CENTER);
+        chooserMsg.setPadding(0, dp(20), 0, 0);
+        chooserMsg.setVisibility(View.GONE);
+        box.addView(chooserMsg);
+        box.setVisibility(View.GONE);
+        return box;
+    }
+
+    View choiceButton(String title, String hint, boolean main, View.OnClickListener click) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        if (main) bg.setColor(Color.parseColor("#5fc7ae"));
+        else bg.setStroke(dp(2), Color.parseColor("#5fc7ae"));
+        b.setBackground(bg);
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setOnClickListener(click);
+        int fg = Color.parseColor(main ? "#0e1311" : "#e6ece8");
+        TextView a = new TextView(this);
+        a.setText(title);
+        a.setTextSize(20);
+        a.setTextColor(fg);
+        a.setGravity(Gravity.CENTER);
+        b.addView(a);
+        TextView h = new TextView(this);
+        h.setText(hint);
+        h.setTextSize(14);
+        h.setTextColor(fg);
+        h.setGravity(Gravity.CENTER);
+        b.addView(h);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    void showChooser(String why) {
+        ui.removeCallbacks(stuck);
+        if (fullscreen) session.exitFullScreen();
+        chooserMsg.setText(why == null ? "" : why);
+        chooserMsg.setVisibility(why == null ? View.GONE : View.VISIBLE);
+        chooser.setVisibility(View.VISIBLE);
+    }
+
+    /** The offline copy's server. The test build (".debug") uses the next port, so both apps can be installed together. */
+    boolean startLocal() {
+        android.content.res.AssetManager assets = getApplicationContext().getAssets(); // not the activity, which may be recreated
+        int port = getPackageName().endsWith(".debug") ? LocalServer.BASE_PORT + 1 : LocalServer.BASE_PORT;
+        return LocalServer.start(port, name -> { try { return assets.open("web/" + name); } catch (Exception e) { return null; } });
+    }
+
+    /** Opens the app's own copy (offline) or the site (online). url: a page of the site to open, or null for its start. */
+    void openMode(String m, String url) {
+        ui.removeCallbacks(stuck);
+        if (OFFLINE.equals(m) && !startLocal()) {
+            showChooser("مقدرتش أفتح النسخة اللي جوّه التطبيق. ممكن تطبيق تاني شغّال واخد نفس المكان، أو اقفل التطبيق خالص وافتحه تاني.");
+            return;
+        }
+        mode = m;
+        chooser.setVisibility(View.GONE);
+        session.purgeHistory(); // back never returns to the other mode
+        if (OFFLINE.equals(m)) session.loadUri(LocalServer.home());
+        else {
+            session.loadUri(url != null ? url : HOME);
+            ui.postDelayed(stuck, 12000);
+        }
+    }
+
+    /** The online page's script ran, so it opened even if a slow picture or the player is still loading. */
+    void pageAlive() {
+        if (!ONLINE.equals(mode)) return;
+        ui.removeCallbacks(stuck);
+        if (chooser.getVisibility() == View.VISIBLE && chooserMsg.getVisibility() == View.VISIBLE) chooser.setVisibility(View.GONE);
+    }
+
+    class Progress implements GeckoSession.ProgressDelegate {
+        @Override
+        public void onPageStart(GeckoSession s, String url) { pageUrl = url == null ? "" : url; pageSeq++; }
+
+        @Override
+        public void onPageStop(GeckoSession s, boolean success) {
+            if (!ONLINE.equals(mode) || !pageUrl.startsWith(HOME)) return;
+            if (success) {
+                ui.removeCallbacks(stuck);
+                if (chooser.getVisibility() == View.VISIBLE && chooserMsg.getVisibility() == View.VISIBLE) chooser.setVisibility(View.GONE); // it opened after all
+                return;
+            }
+            // a load that was only replaced by a newer one also stops "unsuccessfully", so wait to see if another started
+            final int seq = pageSeq;
+            ui.postDelayed(() -> {
+                if (seq == pageSeq && ONLINE.equals(mode)) showChooser("الصفحة مفتحتش. لو مفيش نت، اختار «أوفلاين».");
+            }, 800);
+        }
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.parseColor("#0e1311"));
         getWindow().setNavigationBarColor(Color.parseColor("#0e1311"));
         view = new GeckoView(this);
-        setContentView(view);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        chooser = buildChooser();
+        root.addView(chooser, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
 
         if (runtime == null) {
             GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
@@ -104,9 +249,15 @@ public class MainActivity extends Activity {
         session.setContentDelegate(new Content());
         session.setPromptDelegate(new Prompts());
         session.setPermissionDelegate(new Permissions());
+        session.setProgressDelegate(new Progress());
         session.open(runtime);
         view.setSession(session);
-        session.loadUri(startUrl(getIntent()));
+        // offline mode: the copy of the page inside the app, served on this phone only
+        startLocal();
+        Intent in = getIntent();
+        if (in != null && Intent.ACTION_SEND.equals(in.getAction())) openMode(ONLINE, startUrl(in)); // a shared link needs YouTube
+        else if (state != null && mode != null) openMode(mode, null); // the app was only restarted (e.g. after a crash)
+        else showChooser(null);
         clearPicked();
         new Thread(() -> Dl.cleanTemp(getApplicationContext())).start(); // parts left by downloads the system killed
     }
@@ -122,7 +273,7 @@ public class MainActivity extends Activity {
     /** Pages the app may open at top level. Everything else (YouTube itself, other sites) is refused. */
     static boolean allowed(String u) {
         if (u == null) return false;
-        if (u.startsWith(HOME) || u.startsWith("about:") || u.startsWith("blob:") || u.startsWith("data:")) return true;
+        if (u.startsWith(HOME) || u.startsWith(LocalServer.home()) || u.startsWith("about:") || u.startsWith("blob:") || u.startsWith("data:")) return true;
         Uri x = Uri.parse(u);
         String h = x.getHost(), p = x.getPath() == null ? "" : x.getPath();
         if (h == null || !"https".equals(x.getScheme())) return false;
@@ -419,6 +570,10 @@ public class MainActivity extends Activity {
             if (a == null || !(message instanceof JSONObject)) return GeckoResult.fromException(new Exception("noapp"));
             JSONObject m = (JSONObject) message;
             String op = m.optString("op");
+            // switching modes and the shared data are only for the app's own two pages
+            if ((op.equals("mode") || op.equals("stateGet") || op.equals("stateSave"))
+                    && (sender == null || sender.url == null || !(sender.url.startsWith(HOME) || sender.url.startsWith(LocalServer.home()))))
+                return GeckoResult.fromException(new Exception("denied"));
             JSONObject args = m.optJSONObject("args");
             if (args == null) args = new JSONObject();
             final JSONObject ar = args;
@@ -473,10 +628,56 @@ public class MainActivity extends Activity {
                 case "dlAck":
                     Dl.ack(a, ar.optJSONArray("jobs"));
                     return GeckoResult.fromValue(Boolean.TRUE);
+                case "mode": {
+                    // the page's own switch between offline and online
+                    String to = ar.optString("to");
+                    if (!OFFLINE.equals(to) && !ONLINE.equals(to)) return GeckoResult.fromException(new Exception("badmode"));
+                    a.ui.post(() -> a.openMode(to, null));
+                    return GeckoResult.fromValue(Boolean.TRUE);
+                }
+                case "stateGet": {
+                    // the page's data (history, lists, «ملفاتي» …), shared by the online site and the offline copy
+                    if (sender.url.startsWith(HOME)) a.ui.post(a::pageAlive); // the online page is up and running
+                    new Thread(() -> res.complete(a.readState())).start();
+                    return res;
+                }
+                case "stateSave": {
+                    new Thread(() -> {
+                        try { a.writeState(ar.optLong("at"), ar.optJSONObject("data")); res.complete(Boolean.TRUE); }
+                        catch (Exception e) { res.completeExceptionally(e); }
+                    }).start();
+                    return res;
+                }
                 default:
                     return GeckoResult.fromException(new Exception("unknown"));
             }
         }
+    }
+
+    /* The online site and the offline copy are two different web origins, so each keeps its own storage.
+       The page copies its data here whenever it's left, and the other one takes the newer copy when it opens. */
+    synchronized String readState() {
+        File f = new File(getFilesDir(), "page-state.json");
+        if (!f.exists()) return "null";
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            return new String(LocalServer.read(in), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "null";
+        }
+    }
+
+    synchronized void writeState(long at, JSONObject data) throws Exception {
+        if (data == null || at <= 0) throw new Exception("bad");
+        try {
+            JSONObject old = new JSONObject(readState());
+            if (old.optLong("at") > at) return; // never replace newer data with older
+        } catch (Exception ignored) {}
+        JSONObject o = new JSONObject();
+        o.put("at", at);
+        o.put("data", data);
+        File tmp = new File(getFilesDir(), "page-state.json.tmp"), f = new File(getFilesDir(), "page-state.json");
+        try (OutputStream out = new FileOutputStream(tmp)) { out.write(o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        if (!tmp.renameTo(f)) throw new Exception("save");
     }
 
     /** "v123" = video 123, "a45" = audio 45 in the phone's media library. */
@@ -631,11 +832,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (Intent.ACTION_SEND.equals(i.getAction())) session.loadUri(startUrl(i));
+        if (Intent.ACTION_SEND.equals(i.getAction())) openMode(ONLINE, startUrl(i));
     }
 
     @Override
     public void onBackPressed() {
+        if (chooser.getVisibility() == View.VISIBLE) { super.onBackPressed(); return; }
         if (fullscreen) { session.exitFullScreen(); return; }
         if (canGoBack) { session.goBack(); return; }
         super.onBackPressed();

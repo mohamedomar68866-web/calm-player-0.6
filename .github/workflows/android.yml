@@ -6,6 +6,9 @@ on:
     paths:
       - 'android/**'
       - '.github/workflows/android.yml'
+      - 'index.html'
+      - 'manifest.json'
+      - 'icon-*.png'
   workflow_dispatch:
 
 permissions:
