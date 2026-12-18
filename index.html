@@ -222,7 +222,7 @@ form{margin-top:min(8vh,48px)}
   </div>
   <div class="dl"><button class="ghost" data-f="mp3">تحميل MP3</button><button class="ghost" data-f="mp4">تحميل MP4</button><span id="dlst" class="mut"></span></div>
   <div style="padding:0 18px"><div class="bar2 hide" id="dlbar"><i></i></div></div>
-  <div style="max-width:720px;margin:0 auto;padding:0 18px"><ul id="plist"></ul></div>
+  <div style="max-width:720px;margin:0 auto;padding:0 18px"><p id="pcount" class="mut hide" style="margin:6px 0"></p><ul id="plist"></ul></div>
   <p id="msg"></p>
 </section>
 
@@ -240,11 +240,31 @@ const fmt=s=>{s=s|0;const h=s/3600|0,m=(s%3600)/60|0,x=s%60,p=n=>String(n).padSt
 let hist={},player=null,cur=null,tick=null,listTimer=null;
 try{hist=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(hist))}catch(e){}};
+/* history shows one entry per video ('v:'+id), also for videos watched inside a playlist.
+   'p:'+list is a hidden pointer {ptr:1,v,index} to the video the user was on in that playlist, so the
+   playlist keeps its place even when that video is watched again on its own or in another playlist.
+   Older versions kept a full entry per playlist under 'p:': split it into a video entry and a pointer. */
+const isPtr=k=>k.slice(0,2)==='p:';
+function migrateHist(){
+  let ch=false;
+  Object.keys(hist).forEach(k=>{
+    const e=hist[k];if(!isPtr(k)||(e&&e.ptr))return;
+    ch=true;
+    if(!e||!e.v){delete hist[k];return}
+    const o=hist['v:'+e.v];
+    if(!o||(o.updated||0)<(e.updated||0))hist['v:'+e.v]=Object.assign({},e,{list:e.list||k.slice(2)});
+    hist[k]={ptr:1,v:e.v,index:e.index||0,title:e.title,updated:e.updated||0};
+  });
+  if(ch)persist();
+}
+migrateHist();
+/* where the user stopped in a playlist: the pointed video with its own saved time */
+function lastOf(list){const q=hist['p:'+list];if(!q||!q.v)return null;return Object.assign({},hist['v:'+q.v]||{},{v:q.v,index:q.index||0})}
 /* study: per-video progress (for ticks / course progress), speed per list or video, timestamped notes */
 const PK='calm-prog',SPK='calm-speed',NK='calm-notes';
 const ld=k=>{try{return JSON.parse(localStorage.getItem(k))||{}}catch(e){return {}}},svj=(k,o)=>{try{localStorage.setItem(k,JSON.stringify(o))}catch(e){}};
 let prog=ld(PK),speeds=ld(SPK),notes=ld(NK),hold=null;
-function seedProg(){Object.values(hist).forEach(e=>{if(e&&e.v&&!prog[e.v])prog[e.v]={t:e.t||0,dur:e.dur||0,done:!!e.done}})}
+function seedProg(){Object.values(hist).forEach(e=>{if(e&&e.v&&!e.ptr&&!prog[e.v])prog[e.v]={t:e.t||0,dur:e.dur||0,done:!!e.done}})}
 seedProg();
 const isDone=p=>!!(p&&(p.done||(p.dur&&p.t>=p.dur-Math.min(60,p.dur*.05))));
 function progOf(id){const p=prog[id]||{};return {t:p.t||0,dur:p.dur||0,done:isDone(p)}}
@@ -274,7 +294,7 @@ function parse(text){
 function th(id,c,pct){return `<span class="th ${c||''}"><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${pct?`<i style="width:${pct}%"></i>`:''}</span>`}
 
 function render(){
-  const ids=Object.keys(hist).sort((a,b)=>hist[b].updated-hist[a].updated);
+  const ids=Object.keys(hist).filter(k=>!isPtr(k)).sort((a,b)=>hist[b].updated-hist[a].updated);
   $('#hist').innerHTML=ids.length?ids.map(k=>{const e=hist[k],pct=e.dur?Math.min(100,e.t/e.dur*100|0):0;
     return `<li data-k="${esc(k)}"><button class="item hi"><span class="th"><img src="https://i.ytimg.com/vi/${esc(e.v)}/mqdefault.jpg" alt="" loading="lazy"><i style="width:${e.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(e.title)}</span>${e.list?`<span class="m">قائمة${e.ptitle?' «'+esc(e.ptitle)+'»':''}، فيديو ${(e.index||0)+1}</span>`:''}<span class="m">${e.done?'خلصت المشاهدة':'وقفت عند '+fmt(e.t)+' من '+fmt(e.dur)}</span></span></button><button class="del" aria-label="احذف من السجل">×</button></li>`}).join('')
     :'<p class="mut">لسه مفيش حاجة في السجل.</p>';
@@ -296,15 +316,20 @@ function play(p){
   if(OFFLINE_COPY){needNet();return}
   if(window.dlCheck)dlCheck();
   {const o=document.getElementById('dlopts');if(o)o.classList.add('hide')}
-  const key=p.list?'p:'+p.list:'v:'+p.v, old=hist[key]||{};
-  cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle,ask:p.ask};
+  const key=p.list?'p:'+p.list:'v:'+p.v, ve=p.v&&hist['v:'+p.v];
+  /* the video asked for when there is one (from history or a link), else where the playlist was left */
+  const old=(!p.list?ve:(ve&&ve.list===p.list?ve:lastOf(p.list)))||{};
+  /* a link or history row naming one video of a playlist that isn't saved: make sure that video is the one cued */
+  const want=p.list&&!p.ids&&p.v?p.v:null;
+  cur={key,list:p.list,v:p.v,ptitle:p.ptitle||old.ptitle,ask:p.ask,want:null};
   show('view');
-  $('#plist').innerHTML='';if($('#dlst'))$('#dlst').textContent='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#stage').classList.remove('hide');$('#msg').textContent='';$('#ttl').textContent=old.title||'';
+  $('#plist').innerHTML='';$('#pcount').classList.add('hide');if($('#dlst'))$('#dlst').textContent='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#stage').classList.remove('hide');$('#msg').textContent='';$('#ttl').textContent=(!want||old.v===want)&&old.title||'';
   hold=null;$('#tools').classList.remove('hide');closeNote(false);updSpd();renderNotes();
-  const same=p.ids&&p.pos!=null?p.ids[p.pos]===old.v:(!p.list||p.pos==null||p.pos===old.index)&&(!p.ids||p.ids.indexOf(old.v)>=0);
+  const same=(!want||old.v===want)&&(p.ids&&p.pos!=null?p.ids[p.pos]===old.v:(!p.list||p.pos==null||p.pos===old.index)&&(!p.ids||p.ids.indexOf(old.v)>=0));
   const resumable=same&&old.t&&old.dur&&old.t<old.dur*.95;
   const start=p.t||(resumable?old.t:0);
   const idx=p.ids?(p.pos!=null?p.pos:Math.max(0,p.ids.indexOf(old.v))):p.list?(p.pos!=null?p.pos:(p.index?p.index-1:(old.index||0))):0;
+  if(want)cur.want={v:want,idx,start};
   const tok=cur;
   apiReady(()=>{
     if(cur!==tok)return;
@@ -382,9 +407,12 @@ function save(done){
   if(!player||!cur||!player.getCurrentTime) return;
   try{
     if(player.getPlayerState()===0)done=true;
-    const d=player.getVideoData()||{},e=hist[cur.key]=hist[cur.key]||{};
-    Object.assign(e,{done:!!done,ptitle:cur.ptitle,list:cur.list,v:d.video_id||cur.v,t:done?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
-    if(cur.list)e.index=Math.max(0,player.getPlaylistIndex());
+    const d=player.getVideoData()||{},vid=d.video_id||cur.v;if(!vid)return;
+    /* a video that hasn't loaded yet (no length) doesn't get a history entry */
+    if(!hist['v:'+vid]&&!(player.getDuration()>0))return;
+    const e=hist['v:'+vid]=hist['v:'+vid]||{};
+    Object.assign(e,{done:!!done,ptitle:cur.ptitle,list:cur.list||null,v:vid,t:done?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
+    if(cur.list){e.index=Math.max(0,player.getPlaylistIndex());hist['p:'+cur.list]={ptr:1,v:vid,index:e.index,title:e.title,updated:e.updated}}else delete e.index;
     persist();
     if(e.v&&e.dur){const o=prog[e.v]||{};prog[e.v]={t:done?e.dur:e.t,dur:e.dur,done:!!(done||o.done)};svj(PK,prog);paintProg()}
   }catch(_){}
@@ -491,7 +519,12 @@ $('#paste').addEventListener('click',async()=>{
 $('#hist').addEventListener('click',e=>{
   const li=e.target.closest('li');if(!li)return;const k=li.dataset.k,x=hist[k];
   if(e.target.closest('.del')){delete hist[k];persist();render()}
-  else if(x){const sv=x.list&&saved[x.list]&&saved[x.list].ids.length?saved[x.list]:null;play(sv?{list:x.list,ids:sv.ids,ptitle:sv.name}:{v:x.v,list:x.list,t:0,ptitle:x.ptitle})}
+  else if(x){
+    const sv=x.list&&saved[x.list]&&saved[x.list].ids.length?saved[x.list]:null,pos=sv?sv.ids.indexOf(x.v):-1,t=!x.done&&x.t&&x.t<(x.dur||0)*.95?x.t:0;
+    if(sv&&pos>=0)play({list:x.list,ids:sv.ids,ptitle:sv.name,pos,v:x.v,t});
+    else if(sv)play({list:x.list,ids:sv.ids,ptitle:sv.name});
+    else play({v:x.v,list:x.list||null,pos:x.list?(x.index||0):null,t,ptitle:x.ptitle});
+  }
 });
 $('#back').addEventListener('click',()=>navBack(back));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save(false)});
@@ -502,7 +535,9 @@ function watchList(){
   clearInterval(listTimer);let n=0;
   listTimer=setInterval(()=>{
     let ids=null;try{ids=player.getPlaylist()}catch(e){}
-    if(ids&&ids.length){clearInterval(listTimer);renderList(ids);if(cur&&cur.ask&&!saved[cur.list])showAsk(ids)}else if(++n>40)clearInterval(listTimer);
+    if(ids&&ids.length){clearInterval(listTimer);
+      const w=cur&&cur.want;if(w){cur.want=null;const j=ids.indexOf(w.v);if(j>=0&&ids[w.idx]!==w.v){try{player.cuePlaylist({listType:'playlist',list:cur.list,index:j,startSeconds:w.start})}catch(e){}}}
+      renderList(ids);if(cur&&cur.ask&&!saved[cur.list])showAsk(ids)}else if(++n>40)clearInterval(listTimer);
   },500);
 }
 let shorts=new Set();try{shorts=new Set(JSON.parse(localStorage.getItem('calm-shorts'))||[])}catch(e){}
@@ -520,7 +555,7 @@ async function checkShorts(ids){
 }
 function applyShorts(){
   document.querySelectorAll('#plist .pi').forEach(b=>{const t=b.querySelector('.t');if(t&&shorts.has(t.dataset.id))b.closest('li').classList.add('hide')});
-  skipShort();
+  paintProg();skipShort();
 }
 function skipShort(){
   try{const id=player&&player.getVideoData().video_id;if(id&&shorts.has(id)){const l=player.getPlaylist()||[],i=player.getPlaylistIndex();if(i<l.length-1)player.nextVideo();else{player.stopVideo();$('#msg').textContent='القائمة خلصت (اتخطيت الـ Shorts).'}}}catch(e){}
@@ -538,6 +573,10 @@ function paintProg(){
     let i=h.querySelector('i');
     if(pct){if(!i){i=document.createElement('i');h.appendChild(i)}i.style.width=pct+'%'}else if(i)i.remove();
   });
+  /* how many videos of this playlist are finished (Shorts left out) */
+  let total=0,done=0;
+  document.querySelectorAll('#plist .pi .t').forEach(t=>{if(shorts.has(t.dataset.id))return;total++;if(progOf(t.dataset.id).done)done++});
+  const c=$('#pcount');if(c){c.textContent=total?'خلصت '+done+' من '+total+(done===total?' ✓':''):'';c.classList.toggle('hide',!total)}
 }
 function markCur(){
   let i=-1;try{i=player.getPlaylistIndex()}catch(e){}
@@ -828,7 +867,7 @@ $('#impf').addEventListener('change',async e=>{
     let n=0;
     BK.forEach(k=>{const x=d.data[k];if(x&&typeof x==='object'&&!Array.isArray(x)){let cur0={};try{cur0=JSON.parse(localStorage.getItem(k))||{}}catch(_){}localStorage.setItem(k,JSON.stringify(Object.assign(cur0,x)));n+=Object.keys(x).length}});
     try{hist=JSON.parse(localStorage.getItem(KEY))||{};saved=JSON.parse(localStorage.getItem(SK))||{};chans=JSON.parse(localStorage.getItem(CK))||{};titles=JSON.parse(localStorage.getItem('calm-titles'))||{}}catch(_){}
-    prog=ld(PK);speeds=ld(SPK);notes=ld(NK);seedProg();
+    migrateHist();prog=ld(PK);speeds=ld(SPK);notes=ld(NK);seedProg();
     render();renderChans();showIntro();
     $('#bmsg').textContent='اترجعت النسخة ('+n+' عنصر).';
   }catch(err){$('#bmsg').textContent='الملف ده مش نسخة احتياطية من مشغل هادئ.'}
@@ -839,7 +878,7 @@ $('#wipe').onclick=()=>{
   hist={};saved={};chans={};titles={};prog={};speeds={};notes={};ck='';$('#kinp').value='';render();renderChans();showIntro();
   $('#bmsg').textContent='اتمسح. (ملفاتي ليها زرار حذف لوحدها.)';
 };
-function showIntro(){$('#intro').classList.toggle('hide',Object.keys(hist).length>0)}
+function showIntro(){$('#intro').classList.toggle('hide',Object.keys(hist).some(k=>!isPtr(k)))}
 $('#demo').onclick=()=>submit('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
 if(IS_ANDROID&&!IN_APP){const l=$('#apkl');l.href=APK;l.classList.remove('hide')}
 
@@ -1145,7 +1184,7 @@ function reloadState(){
   try{chans=JSON.parse(lsGet(CK))||{}}catch(e){chans={}}
   try{titles=JSON.parse(lsGet('calm-titles'))||{}}catch(e){titles={}}
   try{links=JSON.parse(lsGet(LK))||{}}catch(e){links={}}
-  prog=ld(PK);speeds=ld(SPK);notes=ld(NK);seedProg();
+  migrateHist();prog=ld(PK);speeds=ld(SPK);notes=ld(NK);seedProg();
   $('#brkon').checked=brkOn();
   render();renderChans();showIntro();
   if(!$('#tab-off').classList.contains('hide'))renderOff();
