@@ -90,6 +90,38 @@ ok=1; for i in $(seq 1 30); do t=$(dump); echo "$t" | grep -q 'إنت في ال�
 shot 05-online-no-network; texts online-no-network
 check "online opens with no network from the saved copy" '[ $ok = 0 ]'
 
+echo "--- 5: a saved channel, read from YouTube itself through the app's helper"
+net on
+adb shell am force-stop $PKG
+CH='{"at":9000000000000,"data":{"calm-chan-v1":"{\"UCAuUUnT6oDeKwE6v1NGQxug\":{\"id\":\"UCAuUUnT6oDeKwE6v1NGQxug\",\"name\":\"TESTCHANNEL\",\"img\":\"\",\"up\":\"UUAuUUnT6oDeKwE6v1NGQxug\",\"added\":1}}","calm-notes":"{\"seedvid0001\":\"SEEDNOTE-123\"}"}}'
+adb shell "run-as $PKG sh -c 'echo $(printf %s "$CH" | base64 -w0) | base64 -d > files/page-state.json'"
+wait_text(){ local i; for i in $(seq 1 20); do dump | grep -q "$1" && return 0; sleep 2; done; return 1; }
+start_app; tap_text 'أوفلاين'; wait_text 'قنوات محفوظة'; tap_text 'قنوات محفوظة'
+check "the saved channel is listed" 'wait_text TESTCHANNEL'
+sleep 6; shot 06-channels; texts channels
+check "new videos counted through the helper" 'wait_text جديد'
+tap_text 'TESTCHANNEL' || tap_text 'TED'
+check "the channel shows YouTube's own tabs" 'wait_text "الصفحة الرئيسية"'
+sleep 3; shot 07-channel; texts channel
+check "and its videos with their views" 'wait_text "مشاهدة"'
+# the search box: the page's text field (its hint isn't visible to the test tools)
+XY=$(dump | python3 -c '
+import re,sys
+for m in re.finditer(r"<node [^>]*class=\"android.widget.EditText\"[^>]*>", sys.stdin.read()):
+    b=list(map(int,re.findall(r"\d+",re.search(r"bounds=\"([^\"]*)\"",m.group(0)).group(1))))
+    if b[3]>b[1]: print((b[0]+b[2])//2,(b[1]+b[3])//2); break
+')
+log "search box at: $XY"; [ -n "$XY" ] && adb shell input tap $XY; sleep 2; adb shell input text sleep; adb shell input keyevent 66
+check "search inside the channel answers" 'wait_text "نتايج البحث"'
+sleep 5; shot 08-channel-search; texts channel-search
+check "with videos about it" 'wait_text "[Ss]leep.*مشاهدة"'
+
+echo "--- 6: a video of the channel on the online page (only noted: YouTube may refuse to play on a test machine)"
+start_app; tap_text 'أونلاين'; wait_text 'قنوات محفوظة'; tap_text 'قنوات محفوظة'; wait_text TED; sleep 4; tap_text TED; wait_text 'مشاهدة'; sleep 2
+T1=$(dump | grep -o 'text="[0-9:]* [^"]*مشاهدة[^"]*"' | head -1 | cut -d'"' -f2); log "opening: $T1"; tap_text "$T1"
+sleep 30; shot 09-video; texts video
+log "NOTE watched: $(state | python3 -c 'import json,sys; h=json.loads(json.load(sys.stdin)["data"]["calm-player-history-v1"] or "{}"); print(json.dumps(list(h.values()),ensure_ascii=False)[:400])')"
+
 state > $OUT/page-state.json
 adb logcat -d > $OUT/logcat.txt
 echo "[app state]"; cat $OUT/page-state.json; echo

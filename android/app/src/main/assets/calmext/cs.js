@@ -7,6 +7,7 @@
 
   // only these requests may reach the helper and the phone; anything else is refused
   const OPS = new Set(['clipboard', 'resolveChannel', 'channelPlaylists', 'channelCourses', 'isShorts',
+    'caps', 'channelInfo', 'channelTab', 'playlist', 'videoInfo', 'comments', 'latest',
     'localList', 'localStatus', 'localPlay', 'thumb', 'dlOptions', 'dlStart', 'dlStatus', 'dlCancel', 'dlDone', 'dlAck',
     'mode', 'stateGet', 'stateSave']);
 
