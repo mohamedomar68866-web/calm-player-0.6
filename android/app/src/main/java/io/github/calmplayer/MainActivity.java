@@ -239,12 +239,9 @@ public class MainActivity extends Activity {
                             .build())
                     .aboutConfigEnabled(false)
                     .consoleOutput(getPackageName().endsWith(".debug")) // the test build shows the page's messages in the log
+                    .configFilePath(engineConfig())
                     .build();
             runtime = GeckoRuntime.create(getApplicationContext(), settings);
-            // SoundCloud's player keeps time with Web Audio, which the engine holds back until the first tap on the page: a track
-            // opened from a shared link then stopped after some 14 seconds. Media itself may already start here (see Permissions).
-            try { org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref("media.autoplay.block-webaudio", false, org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER); }
-            catch (Throwable e) { android.util.Log.w("CalmSc", "web audio setting: " + e); }
             // built-in helper: reads public channel pages from YouTube for Calm Player (no API key needed)
             runtime.getWebExtensionController()
                     .ensureBuiltIn("resource://android/assets/calmext/", "calm@calmplayer")
@@ -794,6 +791,18 @@ public class MainActivity extends Activity {
         try (OutputStream out = new FileOutputStream(tmp)) { out.write(o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
         if (!tmp.renameTo(f)) throw new Exception("save");
         return v;
+    }
+
+    /**
+     * One engine setting that has no method of its own. SoundCloud's player keeps time with Web Audio, which the engine holds back
+     * until the first tap on the page, so a track opened from a shared link stopped after some 14 seconds. (Media itself may
+     * already start without a tap here, see Permissions.)
+     */
+    String engineConfig() {
+        File f = new File(getFilesDir(), "engine.yaml");
+        try (OutputStream out = new FileOutputStream(f)) { out.write("prefs:\n  media.autoplay.block-webaudio: false\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        catch (Exception e) { return ""; }
+        return f.getPath();
     }
 
     /** "v123" = video 123, "a45" = audio 45 in the phone's media library. */

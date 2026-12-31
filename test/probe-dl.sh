@@ -5,4 +5,4 @@ opent https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/2
 adb shell input tap 296 145; sleep 14; shot 24-saved; log "after the download: $(media)"
 log "files: $(adb shell ls -lR /sdcard/Download | tr '\n' ' ')"
 adb logcat -d > $OUT/logcat.txt
-grep -iE 'calm|GeckoConsole|console\.|JavaScript|uncaught' $OUT/logcat.txt | grep -viE 'gralloc|EGL|AccessibilityNode|Avrcp|InterruptionState|MediaTimeout|NotifEntry|PLAY_PROGRESS' | tail -500 | cut -c1-700
+grep -iE 'calm|GeckoConsole|console\.|JavaScript|uncaught' $OUT/logcat.txt | grep -viE 'gralloc|EGL|AccessibilityNode|Avrcp|InterruptionState|MediaTimeout|NotifEntry|PLAY_PROGRESS|NOPE' | tail -500 | cut -c1-700
