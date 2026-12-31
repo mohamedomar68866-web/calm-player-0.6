@@ -29,7 +29,7 @@ const inject = (opts) => {
     const h = {}, w = window.__w = { f, h, vol: 100, pos: 0, loads: [], seeks: [], policy: 'ALLOW', plays: 0,
       num: (u) => decodeURIComponent(u).match(/tracks\/(\d+)/)[1],
       bind(k, fn) { h[k] = fn; }, fire(k, e) { if (h[k]) h[k](Object.assign({ soundId: +w.id }, e)); },
-      load(u, o) { w.id = w.num(u); w.url = u; w.pos = 0; w.on = 0; w.loads.push(w.id); setTimeout(() => { o.callback && o.callback(); if (o.auto_play) w.play(); }, 20); },
+      // no load(): the real one leaves a step in the history, which breaks «رجوع»
       play() { w.plays++; if (w.on) return; w.on = 1; setTimeout(() => { w.fire('PLAY', { currentPosition: w.pos }); w.fire('PLAY_PROGRESS', { currentPosition: w.pos }); }, 5); }, pause() { w.on = 0; w.fire('PAUSE', { currentPosition: w.pos }); },
       seekTo(ms) { w.seeks.push(ms); w.pos = ms; w.fire('SEEK', { currentPosition: ms }); if (w.on) w.fire('PLAY_PROGRESS', { currentPosition: ms }); }, setVolume(v) { w.vol = v; },
       end() { w.on = 0; w.fire('FINISH', { currentPosition: 6e5 }); },
@@ -277,6 +277,12 @@ T('SC: plays on by itself, resumes, and keeps its place in history', scApp, asyn
 T('SC: a preview leaves no ✓ and no place, and says why', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => /30 ثانية/.test(document.querySelector('#scnote').textContent)); await shot(p, 'sc-preview');
   await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 25000 }); __w.end(); }); await playing(p, 's:11008'); eq(await p.evaluate(() => [progOf('s:11007').done, hist['v:s:11007'].t, hist['v:s:11007'].done, document.querySelector('#scnote').classList.contains('hide')]), [false, 0, false, true]);
+});
+T('SC: after moving to another track, back leaves the player', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); const n = await p.evaluate(() => history.length);
+  await p.evaluate(() => goTo(nextIdx())); await playing(p, 's:11002'); eq(await p.evaluate(() => [document.querySelectorAll('#stage iframe').length, history.length]), [1, n]);
+  await p.evaluate(() => { window.oldW = __w; goTo(nextIdx()); }); await playing(p, 's:11003'); await p.evaluate(() => { oldW.fire('PLAY_PROGRESS', { currentPosition: 77000 }); oldW.fire('FINISH'); }); eq(await p.evaluate(() => [player.id, player.st, player.getCurrentTime() < 10]), ['s:11003', 1, true]);
+  await p.goBack(); await p.waitForTimeout(150); ok(await p.locator('#cv').isVisible(), 'not back on the account');
 });
 T('SC: a preview played alone keeps the player on screen when it ends, for its sign-in', scApp, async (p) => {
   await toSc(p); await p.evaluate(() => { play({ v: 's:11007', chan: 's:11' }); }); await playing(p, 's:11007'); await until(p, () => player.pv);

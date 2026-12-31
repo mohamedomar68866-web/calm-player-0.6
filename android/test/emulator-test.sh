@@ -149,7 +149,7 @@ adb shell cmd media_session dispatch play; sleep 8; check "and its play" 'media 
 adb shell cmd media_session dispatch next; sleep 45; H3=$(heard); log "after next: $H3 s, $(media)"; check "and its next track" '[ "$H3" -lt "$H2" ] && [ "$H3" -gt 3 ]'
 adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 2
 adb shell cmd statusbar expand-notifications; sleep 3; shot 13-sc-notification; adb shell cmd statusbar collapse; sleep 1
-adb shell am start -W -n $ACT >/dev/null; sleep 4; wait_text 'رجوع'; shot 13b-sc-return; tap_text 'رجوع' || { sleep 3; tap_text 'رجوع'; }; sleep 6; log "media after back: $(media)"; check "back stops it" '! media | grep -qE "PLAYING|=3"'
+adb shell am start -W -n $ACT >/dev/null; sleep 4; wait_text 'رجوع'; shot 13b-sc-return; tap_text 'رجوع' || { sleep 3; tap_text 'رجوع'; }; sleep 6; log "media after back: $(media)"; check "back stops it" '! media | grep -qE "PLAYING|=3"'; check "and returns to the account" 'wait_text "دوّر جوه الحساب"'
 echo "--- 8: a Go+ track without a sign-in, and where the sign-in opens"
 adb shell "am start -W -n $ACT -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://soundcloud.com/coldplay/how-you-see-the-world-no-2-1" >/dev/null
 check "it says it is a preview" 'wait_text "30 ثانية"'; sleep 6; shot 14-sc-go; texts sc-go

@@ -2080,21 +2080,23 @@ class ScPlayer{
     const m=scOf(id),my=++this.n;this.id=id;this.t=at;this.at=at;this.d=(m.ms||0)/1000;this.pv=false;this.moved=false;this.ended=false;this.held=false;this.lost=false;this.st=3;scNote('');
     const url='https://api.soundcloud.com/tracks/'+num(id)+(m.sec?'?secret_token='+encodeURIComponent(m.sec):''),
       op={auto_play:!!go,hide_related:true,show_comments:false,show_user:true,show_reposts:false,show_teaser:false,visual:false,buying:false,sharing:false,download:false,show_playcount:false,color:'#0f5c4d'};
-    if(!this.w){
+    /* a frame of its own for each track: SoundCloud's «load» leaves a step in the history, and then «رجوع» went to the track before */
+    if(this.f){const h=document.createElement('div');this.f.replaceWith(h);this.host=h}
+    {
       const f=this.f=document.createElement('iframe');f.allow='autoplay; encrypted-media';f.title='SoundCloud';
       f.src=SCW+'/player/?'+new URLSearchParams({url,...op});this.host.replaceWith(f);
-      const w=this.w=SC.Widget(f),E=SC.Widget.Events,on=(k,fn)=>w.bind(E[k],e=>{if(!this.dead)fn(e||{})});
+      const w=this.w=SC.Widget(f),E=SC.Widget.Events,on=(k,fn)=>w.bind(E[k],e=>{if(!this.dead&&my===this.n)fn(e||{})});
       on('READY',()=>this.ready());on('PLAY',e=>this.playing(e));on('PLAY_PROGRESS',e=>this.progress(e));
       on('PAUSE',e=>{if(this.old(e)||this.st===3)return;if(e.currentPosition!=null)this.t=e.currentPosition/1000;if(this.st===1)this.emit(2)});
       on('SEEK',e=>{if(!this.old(e)&&e.currentPosition!=null){this.t=e.currentPosition/1000;scTell()}});
       on('FINISH',e=>{if(!this.old(e))this.finish()});on('ERROR',()=>this.fail());
-    }else this.w.load(url,{...op,callback:()=>{if(my===this.n&&!this.dead)this.ready()}});
+    }
     this.go=go;clearTimeout(this.wd);if(go)this.wd=setTimeout(()=>this.stuck(my),15000);
     scTell();
   }
   /* what the player still says about the track before this one */
   old(e){return e.soundId!=null&&String(e.soundId)!==num(this.id)}
-  ready(){this.sendRate();this.f.contentWindow.postMessage({calmSc:'state'},SCW);this.check();if(this.held)setTimeout(()=>{this.held=false},2500);else if(this.go)this.w.play()}
+  ready(){if(this.m)this.w.setVolume(0);this.sendRate();this.f.contentWindow.postMessage({calmSc:'state'},SCW);this.check();if(this.held)setTimeout(()=>{this.held=false},2500);else if(this.go)this.w.play()}
   check(){
     const my=this.n;this.w.getCurrentSound(s=>{
       if(my!==this.n||this.dead||!s||String(s.id)!==num(this.id))return;
@@ -2125,7 +2127,7 @@ class ScPlayer{
     if(navigator.onLine===false){$('#msg').textContent='النت فصل. هيكمّل لوحده لما يرجع.';return}$('#msg').textContent='المقطع لسه مابدأش. دوس ▶ في المشغل، ولو ماشتغلش يبقى مقفول أو النت ضعيف.';
   }
   /* starts SoundCloud's player over, e.g. after signing out */
-  restart(){const h=document.createElement('div');this.f.replaceWith(h);this.host=h;this.w=this.f=null;this.open(this.id,this.back(),false)}
+  restart(){this.open(this.id,this.back(),false)}
   back(){const e=hist['v:'+this.id]||{};return this.pv?(e.done?0:e.t||0):this.getCurrentTime()}
   getPlaylist(){return this.l.length?this.l:null}getPlaylistIndex(){return this.i}
   getVideoData(){return {video_id:this.id,title:titles[this.id]||seenT.get(this.id)||(hist['v:'+this.id]||{}).title||''}}
