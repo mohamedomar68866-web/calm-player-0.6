@@ -31,6 +31,11 @@ await step('one track', async () => { const r = await call('scResolve', { input:
   const e = await call('scResolve', { input: 'https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/' + track.id.slice(2) + '&auto_play=true' }); ok('a track from an embed link', e.kind === 'track' && e.item.id === track.id);
   const i = await call('scInfo', { id: track.id.slice(2) }); ok('track details', i.user.id === user.id && i.title === track.title, j([i.likes, i.about.length]));
   const m = await call('scTracks', { ids: first.items.slice(0, 3).map((x) => x.id) }); ok('several tracks at once', m.length === 3); });
-await step('go', async () => { const r = await call('scResolve', { input: 'https://soundcloud.com/florenceandthemachine' }), t = await call('scTab', { id: r.item.id.slice(2), tab: 'videos' }); const pv = t.items.filter((x) => x.pv), no = t.items.filter((x) => x.no); ok('Go+ tracks are marked as previews', pv.length > 0, pv.length + ' previews, ' + no.length + ' blocked of ' + t.items.length + ' ' + j(pv[0])); });
-if (process.env.SAVE) fs.writeFileSync(process.env.SAVE, JSON.stringify({ track, more: first && first.items.slice(1, 3), list }));
+let go;
+await step('go', async () => { const seen = [];
+  for (const n of ['florenceandthemachine', 'jandelay', 'coldplay', 'eminemofficial']) { try { const r = await call('scResolve', { input: 'https://soundcloud.com/' + n }), all = [];
+    for (const tab of ['popular', 'albums', 'videos']) { const t = await call('scTab', { id: r.item.id.slice(2), tab, limit: 200 }); if (tab === 'albums') { for (const x of t.items.slice(0, 3)) all.push(...(await call('scList', { id: x.id.slice(3) })).items); } else all.push(...t.items); }
+    const pv = all.filter((x) => x.pv); seen.push(n + ' ' + pv.length + ' previews and ' + all.filter((x) => x.no).length + ' closed of ' + all.length); if (pv[0]) { go = pv[0]; break; } } catch (e) { seen.push(n + ' ' + e.message); } }
+  ok('Go+ tracks are marked as previews', !!go, seen.join('; ') + ' ' + j(go || null)); });
+if (process.env.SAVE) fs.writeFileSync(process.env.SAVE, JSON.stringify({ track, go, more: first && first.items.slice(1, 3), list }));
 console.log('failures: ' + bad); process.exit(bad ? 1 : 0);

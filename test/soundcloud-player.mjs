@@ -22,6 +22,15 @@ for (const [name, ua, vp] of [['phone', 'Mozilla/5.0 (Android 14; Mobile; rv:150
   await p.evaluate((id) => { log.length = 0; SC.Widget('f').load('https://api.soundcloud.com/tracks/' + id, { auto_play: true, hide_related: true }); }, d.more[0].id.slice(2)); await p.waitForTimeout(8000);
   const l2 = await p.evaluate(() => log); ok(name + ': goes on to another track', l2.some((x) => x[0] === 'PLAY_PROGRESS'), [...new Set(l2.map((x) => x[0]))].join(','));
   await p.screenshot({ path: OUT + '/' + name + '-2.png' });
+  if (d.go) {
+    await p.evaluate((id) => { log.length = 0; SC.Widget('f').load('https://api.soundcloud.com/tracks/' + id, { auto_play: true, hide_related: true, show_user: true }); }, d.go.id.slice(2)); await p.waitForTimeout(8000);
+    const g = await get('getCurrentSound'); ok(name + ': a Go+ track without a sign-in says it is a preview', g && g.policy === 'SNIP', JSON.stringify(g && { policy: g.policy, model: g.monetization_model, duration: g.duration, full: g.full_duration }) + ' getDuration ' + await get('getDuration'));
+    await p.screenshot({ path: OUT + '/' + name + '-go.png' });
+    console.log('buttons: ' + JSON.stringify(await f.evaluate(() => [...document.querySelectorAll('button,a')].filter((e) => e.offsetParent).map((e) => [e.tagName, e.className.slice(0, 80), (e.title || e.textContent || '').trim().slice(0, 40)]))));
+    // where the player's own sign-in opens
+    const pop = c.waitForEvent('page', { timeout: 8000 }).catch(() => null), fl = f.locator('button:visible, a:visible').filter({ hasText: /follow|sign in|log in/i }).first();
+    if (await fl.count()) { await fl.click({ timeout: 4000 }).catch((e) => console.log('NOTE ' + e.message.split('\n')[0])); const w = await pop; if (w) { await w.waitForTimeout(6000); const u = new URL(w.url()); console.log('NOTE sign-in window: ' + u.origin + u.pathname + ' ' + [...u.searchParams.keys()]); await w.screenshot({ path: OUT + '/' + name + '-signin.png' }); } else console.log('NOTE no window opened'); } else console.log('NOTE no sign-in button');
+  }
   await c.close();
 }
 await b.close(); srv.close(); console.log('failures: ' + bad); process.exit(bad ? 1 : 0);
