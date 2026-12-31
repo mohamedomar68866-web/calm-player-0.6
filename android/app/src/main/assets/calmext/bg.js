@@ -428,12 +428,16 @@ async function latest(id) {
 const SC = 'https://api-v2.soundcloud.com';
 let scKey = '', scKeyP = null;
 async function scFindKey() {
-  const home = await (await fetch('https://soundcloud.com/', { credentials: 'omit' })).text();
-  const own = /"hydratable"\s*:\s*"apiClient"\s*,\s*"data"\s*:\s*\{\s*"id"\s*:\s*"([0-9a-zA-Z]{32})"/.exec(home);
-  if (own) return own[1];
-  const files = [...home.matchAll(/<script[^>]+src="(https:\/\/a-v2\.sndcdn\.com\/[^"]+\.js)"/g)].map((m) => m[1]).reverse();
-  for (const f of files) {
-    try { const m = /client_id\s*[:=]\s*"([0-9a-zA-Z]{32})"/.exec(await (await fetch(f, { credentials: 'omit' })).text()); if (m) return m[1]; } catch (e) {}
+  const KEY = /["']?client_?id["']?\s*[:=]\s*["']([0-9a-zA-Z]{32})["']/i;
+  const text = async (u) => (await fetch(u, { credentials: 'omit' })).text();
+  // the site itself (phones get its smaller edition, which writes the key differently), then its embedded player
+  for (const page of ['https://soundcloud.com/', 'https://m.soundcloud.com/', 'https://w.soundcloud.com/player/']) {
+    try {
+      const html = await text(page), own = /"hydratable"\s*:\s*"apiClient"\s*,\s*"data"\s*:\s*\{\s*"id"\s*:\s*"([0-9a-zA-Z]{32})"/.exec(html) || KEY.exec(html);
+      if (own) return own[1];
+      const files = [...html.matchAll(/<script[^>]+src=["']([^"']+\.js)[^"']*["']/g)].map((m) => new URL(m[1], page)).filter((u) => /(^|\.)(sndcdn|soundcloud)\.com$/.test(u.hostname)).reverse();
+      for (const f of files.slice(0, 25)) { try { const m = KEY.exec(await text(f.href)); if (m) return m[1]; } catch (e) {} }
+    } catch (e) {}
   }
   throw new Error('nokey');
 }

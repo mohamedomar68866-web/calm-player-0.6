@@ -14,6 +14,8 @@ const step = async (n, f) => { try { await f(); } catch (e) { ok(n, false, Strin
 const share = (a, f) => a.length ? a.filter(f).length / a.length : 0;
 const j = (x, n = 420) => JSON.stringify(x).slice(0, n);
 
+// what the pages the key is read from look like today, when something below fails
+for (const u of ['https://soundcloud.com/', 'https://m.soundcloud.com/', 'https://w.soundcloud.com/player/']) try { const r = await ctx.fetch(u), t = await r.text(); console.log('NOTE ' + u + ' ' + r.status + ' ' + r.url + ' ' + t.length + ' letters, scripts ' + (t.match(/<script[^>]+src/g) || []).length + ', names a key: ' + /client_?id/i.test(t)); } catch (e) { console.log('NOTE ' + u + ' ' + e.message); }
 let user, first, track, list;
 await step('account', async () => { const r = await call('scResolve', { input: 'https://soundcloud.com/nasa' }); user = r.item; ok('an account from its link', r.kind === 'user' && /^s:\d+$/.test(user.id) && user.name && user.img && user.tracks > 0, j(user)); });
 await step('account forms', async () => { for (const u of ['soundcloud.com/nasa', 'https://m.soundcloud.com/nasa/tracks', 'http://www.soundcloud.com/nasa?utm_source=x']) ok('  ' + u, (await call('scResolve', { input: u })).item.id === user.id); });
