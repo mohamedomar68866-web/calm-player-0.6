@@ -2121,7 +2121,18 @@ class ScPlayer{
   }
   jump(){if(this.pv){this.at=0;return}this.moved=Date.now();this.w.seekTo(this.at*1000)}
   finish(){if(this.ended)return;this.ended=true;clearTimeout(this.wd);if(this.pv){this.emit(0);return}this.t=this.d;this.emit(0)}
-  fail(){clearTimeout(this.wd);if(this.dead)return;this.st=-1;scTell();this.o.events.onError({data:'sc'})}
+  fail(){
+    clearTimeout(this.wd);if(this.dead)return;
+    if(!scSigned||this.outed){this.closed();return}
+    /* an old sign-in makes SoundCloud's player refuse every track: if this one is open to everyone, the sign-in is what's wrong */
+    this.outed=true;const my=this.n,mine=()=>my===this.n&&!this.dead;
+    native('scTracks',{ids:[this.id]}).then(a=>a[0]&&!a[0].no,()=>false).then(open=>{
+      if(!mine())return;if(!open){this.closed();return}
+      this.f.contentWindow.postMessage({calmSc:'out'},SCW);
+      setTimeout(()=>{if(!mine())return;toast('تسجيل دخول SoundCloud انتهى. سجّل تاني من جوه المشغل.');this.open(this.id,this.back(),true)},500);
+    });
+  }
+  closed(){this.st=-1;scTell();this.o.events.onError({data:'sc'})}
   /* nothing came: no network, or a track that isn't allowed here */
   stuck(my){
     if(my!==this.n||this.dead||this.st===1)return;this.st=2;this.go=false;this.lost=true;scTell();
@@ -2148,6 +2159,7 @@ addEventListener('online',()=>{const p=player;if(p instanceof ScPlayer&&!p.dead&
 addEventListener('message',e=>{
   if(e.origin!==SCW||!e.data||e.data.calmSc!=='signed'||!(player instanceof ScPlayer)||!player.f||e.source!==player.f.contentWindow)return;
   const now=!!e.data.signed,was=scSigned;scSigned=now;svSigned(now);
+  if(now)player.outed=false;
   if(now===was)return;
   if(now&&player.w){toast('سجّلت دخول SoundCloud.');if(player.pv)player.open(player.id,player.back(),true)} // a preview again, now as his account hears it (any other goes on: its download may be what he signed in for)
   else if(!now&&player.pv)scPreview();

@@ -1,5 +1,6 @@
 (() => { const W = window.wrappedJSObject, log = (x) => W.console.log('CALMSC ' + x);
 document.addEventListener('click', (e) => log('CLICK ' + e.target.tagName + ' ' + e.target.className + ' ' + e.isTrusted), true);
+if (/2454992655/.test(location.href) && !sessionStorage.calmOnce) { sessionStorage.calmOnce = 1; localStorage.setItem('WIDGET::local::auth', JSON.stringify({ oauth_token: '1-111111-111-xxxxxxxxxxxxxx' })); log('TRIAL old sign-in'); }
 if (!/2453403378/.test(location.href)) return;
 log('TRIAL pretend sign-in');
 localStorage.setItem('WIDGET::local::auth', JSON.stringify({ oauth_token: '1-111111-111-xxxxxxxxxxxxxx' }));
