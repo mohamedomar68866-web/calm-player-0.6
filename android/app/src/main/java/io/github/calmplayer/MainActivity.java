@@ -241,6 +241,10 @@ public class MainActivity extends Activity {
                     .consoleOutput(getPackageName().endsWith(".debug")) // the test build shows the page's messages in the log
                     .build();
             runtime = GeckoRuntime.create(getApplicationContext(), settings);
+            // SoundCloud's player keeps time with Web Audio, which the engine holds back until the first tap on the page: a track
+            // opened from a shared link then stopped after some 14 seconds. Media itself may already start here (see Permissions).
+            try { org.mozilla.geckoview.GeckoPreferenceController.setGeckoPref("media.autoplay.block-webaudio", false, org.mozilla.geckoview.GeckoPreferenceController.PREF_BRANCH_USER); }
+            catch (Throwable e) { android.util.Log.w("CalmSc", "web audio setting: " + e); }
             // built-in helper: reads public channel pages from YouTube for Calm Player (no API key needed)
             runtime.getWebExtensionController()
                     .ensureBuiltIn("resource://android/assets/calmext/", "calm@calmplayer")
