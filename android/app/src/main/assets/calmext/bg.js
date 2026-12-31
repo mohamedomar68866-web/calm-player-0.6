@@ -422,6 +422,135 @@ async function latest(id) {
   return (await channelTab({ id, tab: 'videos' })).items.slice(0, 15).map((v) => Object.assign(v, { ch: id }));
 }
 
+/* ---------- SoundCloud: public pages of the accounts the user saved ----------
+   The same service soundcloud.com uses for its own pages. No account is used here and no sound is read:
+   SoundCloud's own embedded player does all the playing. */
+const SC = 'https://api-v2.soundcloud.com';
+let scKey = '', scKeyP = null;
+async function scFindKey() {
+  const home = await (await fetch('https://soundcloud.com/', { credentials: 'omit' })).text();
+  const own = /"hydratable"\s*:\s*"apiClient"\s*,\s*"data"\s*:\s*\{\s*"id"\s*:\s*"([0-9a-zA-Z]{32})"/.exec(home);
+  if (own) return own[1];
+  const files = [...home.matchAll(/<script[^>]+src="(https:\/\/a-v2\.sndcdn\.com\/[^"]+\.js)"/g)].map((m) => m[1]).reverse();
+  for (const f of files) {
+    try { const m = /client_id\s*[:=]\s*"([0-9a-zA-Z]{32})"/.exec(await (await fetch(f, { credentials: 'omit' })).text()); if (m) return m[1]; } catch (e) {}
+  }
+  throw new Error('nokey');
+}
+const scGetKey = () => (scKey ? Promise.resolve(scKey) : (scKeyP = scKeyP || scFindKey().then((k) => { scKey = k; scKeyP = null; return k; }, (e) => { scKeyP = null; throw e; })));
+/* path: '/users/1/tracks', or a full next-page address SoundCloud gave */
+async function sc(path, params) {
+  const u = new URL(path, SC);
+  if (u.origin !== SC) throw new Error('badlink');
+  for (const k in params || {}) if (params[k] !== undefined && params[k] !== '') u.searchParams.set(k, params[k]);
+  for (let i = 0; ; i++) {
+    const key = await scGetKey();
+    u.searchParams.set('client_id', key);
+    const r = await fetch(u.href, { credentials: 'omit' });
+    if (r.ok) return r.json();
+    if ((r.status === 401 || r.status === 403) && !i) { if (scKey === key) scKey = ''; continue; } // the key changes now and then
+    throw new Error(r.status === 404 ? 'notfound' : r.status === 429 ? 'busy' : 'http ' + r.status);
+  }
+}
+const scNum = (x) => { if (!/^\d{1,20}$/.test(String(x || ''))) throw new Error('badid'); return String(x); };
+const scSec = (x) => (/^s-[\w-]{3,60}$/.test(x || '') ? x : '');
+const scArt = (u) => (/^https:\/\/[\w-]+\.sndcdn\.com\/[\w./-]+$/.test(u || '') ? u.replace(/-large(\.\w+)$/, '-t300x300$1') : '');
+const scPath = (u) => { try { const x = new URL(u); return /(^|\.)soundcloud\.com$/.test(x.hostname) ? x.pathname : ''; } catch (e) { return ''; } };
+/* pv: only a 30-second preview without Go+; no: can't be played here at all */
+function scTrack(t) {
+  if (!t || !t.id || !t.title) return null;
+  const u = t.user || {}, it = { type: 'v', id: 's:' + t.id, title: String(t.title), ms: t.full_duration || t.duration || 0, plays: t.playback_count || 0,
+    at: Date.parse(t.display_date || t.created_at) || 0, ch: 's:' + (u.id || t.user_id || ''), by: u.username || '', art: scArt(t.artwork_url) || scArt(u.avatar_url), link: scPath(t.permalink_url) };
+  const snip = [t.description, t.genre, t.tag_list].filter(Boolean).join(' · ').replace(/\s+/g, ' ').slice(0, 400);
+  if (snip) it.snip = snip;
+  const s = scSec(t.secret_token); if (s && t.sharing === 'private') it.sec = s;
+  if (t.policy === 'SNIP') it.pv = 1;
+  if (t.policy === 'BLOCK' || t.streamable === false) it.no = 1;
+  return it;
+}
+function scSet(p) {
+  if (!p || !p.id || !p.title) return null;
+  const u = p.user || {}, first = arr(p.tracks).find((t) => t && t.artwork_url), it = { type: 'p', id: 'sl:' + p.id, title: String(p.title), n: p.track_count || 0, ch: 's:' + (u.id || p.user_id || ''), by: u.username || '',
+    thumb: scArt(p.artwork_url) || scArt(first && first.artwork_url) || scArt(u.avatar_url), link: scPath(p.permalink_url) };
+  const s = scSec(p.secret_token); if (s && p.sharing === 'private') it.sec = s;
+  return it;
+}
+function scUser(u) {
+  if (!u || !u.id) throw new Error('notfound');
+  return { id: 's:' + u.id, name: u.username || u.permalink || '', img: scArt(u.avatar_url), about: u.description || '', followers: u.followers_count || 0, tracks: u.track_count || 0,
+    lists: u.playlist_count || 0, link: scPath(u.permalink_url), banner: https(dig(u, 'visuals.visuals.0.visual_url')) };
+}
+const scPage = (j, f) => ({ items: arr(j.collection).map(f).filter(Boolean), next: typeof j.next_href === 'string' && j.next_href.startsWith(SC + '/') ? j.next_href : '' });
+
+/* a pasted link: https://soundcloud.com/…, its phone and short forms (on.soundcloud.com), private links with their secret part */
+async function scResolve(input) {
+  let m = /https?:\/\/(?:[\w-]+\.)*soundcloud\.com\/[^\s<>"]*/i.exec(String(input || ''));
+  if (!m) { m = /(?:^|\s)((?:[\w-]+\.)*soundcloud\.com\/[^\s<>"]+)/i.exec(String(input || '')); if (m) m = ['https://' + m[1]]; }
+  if (!m) throw new Error('badlink');
+  let u = new URL(m[0].replace(/^http:/i, 'https:'));
+  if (/^(on|snd)\./i.test(u.hostname) || u.hostname === 'soundcloud.app.goo.gl') {
+    // a short link only says where the real one is
+    const r = await fetch(u.href, { credentials: 'omit' });
+    u = new URL(r.url);
+    if (!/(^|\.)soundcloud\.com$/.test(u.hostname) || /^on\./.test(u.hostname)) throw new Error('badlink');
+  }
+  if (/^(w|player)\./i.test(u.hostname) && u.searchParams.get('url')) {
+    const inner = new URL(u.searchParams.get('url')), id = /^\/(tracks|playlists|users)\/(?:soundcloud(?:%3A|:)\w+(?:%3A|:))?(\d+)$/i.exec(inner.pathname);
+    if (/^api(-v2)?\.soundcloud\.com$/.test(inner.hostname) && id) {
+      const j = await sc('/' + id[1].toLowerCase() + '/' + id[2], { secret_token: scSec(inner.searchParams.get('secret_token')) });
+      return scKind(j, id[1] === 'users' ? 'user' : '');
+    }
+    u = inner;
+  }
+  if (!/^((www|m)\.)?soundcloud\.com$/i.test(u.hostname)) throw new Error('badlink');
+  const parts = u.pathname.split('/').filter(Boolean);
+  // SoundCloud's own pages (search, charts, feed …) and an account's likes, reposts and followers stay shut
+  if (!parts.length || /^(discover|search|charts|stream|you|upload|settings|messages|notifications|pages|feed|library|people|tags|terms-of-use|signin|login|logout|connect|jobs|imprint|popular|mobile|go|artists|creators|getstarted|stations|for-artists)$/i.test(parts[0])) throw new Error('badlink');
+  const tab = parts.length === 2 && /^(tracks|popular-tracks|albums|sets|reposts|likes|followers|following|comments|spotlight|toptracks)$/i.test(parts[1]);
+  const path = tab ? '/' + parts[0] : '/' + parts.join('/');
+  const j = await sc('/resolve', { url: 'https://soundcloud.com' + path });
+  const out = scKind(j, '');
+  const at = /(?:^#|&)t=([\dhms:%A]+)/i.exec(u.hash) || [];
+  if (out.kind === 'track' && at[1]) out.t = decodeURIComponent(at[1]);
+  const s = parts.map(scSec).find(Boolean);
+  if (s && out.item && !out.item.sec) out.item.sec = s;
+  return out;
+}
+function scKind(j, k) {
+  const kind = k || j.kind;
+  if (kind === 'track') return { kind: 'track', item: scTrack(j) };
+  if (kind === 'playlist' || kind === 'system-playlist') { const item = scSet(j); if (!item || !/^sl:\d+$/.test(item.id)) throw new Error('badlink'); return { kind: 'list', item }; }
+  if (kind === 'user') return { kind: 'user', item: scUser(j) };
+  throw new Error('badlink');
+}
+const SC_TABS = { videos: 'tracks', popular: 'toptracks', playlists: 'playlists_without_albums', albums: 'albums' };
+async function scTab(a) {
+  const list = a.tab === 'playlists' || a.tab === 'albums';
+  if (a.next) return scPage(await sc(String(a.next)), list ? scSet : scTrack);
+  if (!SC_TABS[a.tab]) throw new Error('badid');
+  return scPage(await sc('/users/' + scNum(a.id) + '/' + SC_TABS[a.tab], { limit: Math.min(200, +a.limit || 50), linked_partitioning: 1 }), list ? scSet : scTrack);
+}
+/* a whole playlist in its own order: SoundCloud sends the first few tracks in full and only the numbers of the rest */
+async function scList(a) {
+  const id = scNum(a.id), sec = scSec(a.sec), p = await sc('/playlists/' + id, { representation: 'full', secret_token: sec });
+  const all = arr(p.tracks), got = new Map(), miss = [];
+  all.forEach((t) => { const x = scTrack(t); if (x) got.set(t.id, x); else if (t && t.id) miss.push(t.id); });
+  const parts = []; for (let i = 0; i < miss.length; i += 50) parts.push(miss.slice(i, i + 50));
+  let k = 0;
+  const worker = async () => { while (k < parts.length) { const b = parts[k++]; arr(await sc('/tracks', { ids: b.join(','), playlistId: sec ? id : '', playlistSecretToken: sec })).forEach((t) => { const x = scTrack(t); if (x) got.set(t.id, x); }); } };
+  await Promise.all([worker(), worker(), worker()]);
+  return Object.assign(scSet(p) || {}, { items: all.map((t) => t && got.get(t.id)).filter(Boolean) });
+}
+async function scTracks(ids) {
+  const a = arr(ids).slice(0, 50).map((x) => scNum(String(x).replace(/^s:/, '')));
+  return a.length ? arr(await sc('/tracks', { ids: a.join(',') })).map(scTrack).filter(Boolean) : [];
+}
+async function scInfo(a) {
+  const t = await sc('/tracks/' + scNum(a.id), { secret_token: scSec(a.sec) }), it = scTrack(t);
+  if (!it) throw new Error('notfound');
+  return Object.assign(it, { about: t.description || '', likes: t.likes_count || 0, user: scUser(t.user) });
+}
+
 async function handle({ op, args }, page) {
   if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb' || op === 'dlStart' || op === 'dlStatus' || op === 'dlCancel' || op === 'dlOptions' || op === 'dlDone' || op === 'dlAck'
     || op === 'mode' || op === 'stateGet' || op === 'stateSave') {
@@ -480,7 +609,13 @@ async function handle({ op, args }, page) {
   }
 
   // what this version of the app can do: the page asks first, and keeps to the older requests when this one is missing
-  if (op === 'caps') return { yt: 2 };
+  if (op === 'caps') return { yt: 2, sc: 1 };
+  if (op === 'scResolve') return scResolve(args.input);
+  if (op === 'scUser') return scUser(await sc('/users/' + scNum(args.id)));
+  if (op === 'scTab') return scTab(args);
+  if (op === 'scList') return scList(args);
+  if (op === 'scTracks') return scTracks(args.ids);
+  if (op === 'scInfo') return scInfo(args);
   if (op === 'channelInfo') return channelInfo(args.id);
   if (op === 'channelTab') return channelTab(args);
   if (op === 'playlist') return playlist(args);
