@@ -148,11 +148,16 @@ adb shell cmd media_session dispatch play; sleep 8; check "and its play" 'media 
 adb shell cmd media_session dispatch next; sleep 45; H3=$(heard); log "after next: $H3 s, $(media)"; check "and its next track" '[ "$H3" -lt "$H2" ] && [ "$H3" -gt 3 ]'
 adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 2
 adb shell cmd statusbar expand-notifications; sleep 3; shot 13-sc-notification; adb shell cmd statusbar collapse; sleep 1
-adb shell am start -W -n $ACT >/dev/null; sleep 4; tap_text 'رجوع'; sleep 6; log "media after back: $(media)"; check "back stops it" '! media | grep -qE "PLAYING|=3"'
+adb shell am start -W -n $ACT >/dev/null; sleep 4; wait_text 'رجوع'; shot 13b-sc-return; tap_text 'رجوع' || { sleep 3; tap_text 'رجوع'; }; sleep 6; log "media after back: $(media)"; check "back stops it" '! media | grep -qE "PLAYING|=3"'
 echo "--- 8: a Go+ track without a sign-in, and where the sign-in opens"
 adb shell "am start -W -n $ACT -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://soundcloud.com/coldplay/how-you-see-the-world-no-2-1" >/dev/null
 check "it says it is a preview" 'wait_text "30 ثانية"'; sleep 6; shot 14-sc-go; texts sc-go
-tap_text 'سجّل دخول SoundCloud'
+# the button itself, not the note under the player that names it
+dump | grep -o '<node [^>]*text="سجّل دخول SoundCloud"[^>]*>' | head -1
+BXY=$(dump | python3 -c 'import re,sys
+m=re.search(r"<node [^>]*text=\"سجّل دخول SoundCloud\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",sys.stdin.read())
+print((int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2) if m else None')
+check "the player has a sign-in button" '[ -n "$BXY" ] && [ "$BXY" != None ]'; adb shell input tap $BXY
 check "the sign-in opens in its own window, on SoundCloud's page" 'wait_text secure.soundcloud.com'; sleep 10; shot 15-sc-signin; texts sc-signin
 tap_text 'إلغاء'; sleep 3; check "and closes" '! dump | grep -q secure.soundcloud.com'; shot 16-sc-back
 

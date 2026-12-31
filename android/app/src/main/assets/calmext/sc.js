@@ -28,14 +28,21 @@
     if (document.documentElement) { if (s) document.documentElement.dataset.calmSigned = '1'; else delete document.documentElement.dataset.calmSigned; }
     HOMES.forEach((o) => { try { window.parent.postMessage({ calmSc: 'signed', signed: s }, o); } catch (e) {} });
   };
-  // the button that leads to the sign-in: «Follow», or «Like» on a narrow screen, where the player drops the other
-  const mark = () => {
-    if (signed() || !document.body) return;
-    const all = [...document.querySelectorAll('.sc-button-follow,.sc-button-like')], now = all.find((b) => b.hasAttribute('data-calm-in'));
-    if (now && now.isConnected) return;
+  // our own sign-in button. SoundCloud's sign-in is behind «Follow», or «Like» on a narrow screen where the player drops the other
+  let btn = null;
+  const way = () => {
+    const all = [...document.querySelectorAll('.sc-button-follow,.sc-button-like')];
     const shown = (b) => { for (let x = b; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).display === 'none') return false; return true; };
-    const b = all.find((x) => x.matches('.sc-button-follow') && shown(x)) || all.find(shown);
-    if (b) b.setAttribute('data-calm-in', '1');
+    return all.find((x) => x.matches('.sc-button-follow') && shown(x)) || all.find(shown) || all[0];
+  };
+  const mark = () => {
+    if (signed() || !document.body || !way()) { if (btn) btn.remove(); return; }
+    if (!btn) {
+      btn = document.createElement('button'); btn.type = 'button'; btn.id = 'calm-sign-in'; btn.textContent = 'سجّل دخول SoundCloud';
+      btn.style.cssText = 'all:initial;position:fixed;right:6px;bottom:6px;z-index:2147483647;height:36px;padding:0 14px;border-radius:18px;background:#0f5c4d;color:#fff;font:600 13px/36px system-ui,sans-serif;white-space:nowrap;cursor:pointer';
+      btn.addEventListener('click', (e) => { e.stopPropagation(); const b = way(); if (e.isTrusted && b && !signed()) b.click(); });
+    }
+    if (!btn.isConnected) document.body.appendChild(btn);
   };
   setInterval(() => { tell(); mark(); }, 1000);
   document.addEventListener('DOMContentLoaded', () => tell(true));

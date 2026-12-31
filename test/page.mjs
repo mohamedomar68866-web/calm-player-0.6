@@ -278,6 +278,10 @@ T('SC: a preview leaves no ✓ and no place, and says why', scApp, async (p) => 
   await toSc(p); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => /30 ثانية/.test(document.querySelector('#scnote').textContent)); await shot(p, 'sc-preview');
   await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 25000 }); __w.end(); }); await playing(p, 's:11008'); eq(await p.evaluate(() => [progOf('s:11007').done, hist['v:s:11007'].t, hist['v:s:11007'].done, document.querySelector('#scnote').classList.contains('hide')]), [false, 0, false, true]);
 });
+T('SC: a preview played alone keeps the player on screen when it ends, for its sign-in', scApp, async (p) => {
+  await toSc(p); await p.evaluate(() => { play({ v: 's:11007', chan: 's:11' }); }); await playing(p, 's:11007'); await until(p, () => player.pv);
+  await p.evaluate(() => __w.end()); await p.waitForTimeout(100); ok(await p.locator('#stage').isVisible(), 'the player went away'); ok(!await p.locator('#cover').isVisible(), 'end screen over a preview'); eq(await p.evaluate(() => player.st), 0);
+});
 T('SC: speed, notes, lists of its own, break and errors', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(4).click(); await playing(p, 's:11004'); await p.click('#spd'); await p.click('#sheetb [data-o="1.5"]'); await until(p, () => player.getPlaybackRate() === 1.5);
   await p.evaluate(() => __w.fire('PLAY_PROGRESS', { currentPosition: 61000 })); await p.click('#nbtn'); await p.fill('#ntext', 'فكرة'); await p.press('#ntext', 'Enter'); await until(p, () => /1:01/.test(document.querySelector('#notes').innerText));

@@ -574,6 +574,7 @@ function onState(e){
     if(cur.loop){try{if(cur.list)goTo(i);else{player.seekTo(0,true);player.playVideo()}}catch(_){}return}
     for(let j=i+1;j<l.length;j++)if(!skipIt(l[j])){nx=j;break}
     if(cur.sc&&nx>=0&&set.auto!==false){goTo(nx);return} // sound goes straight on
+    if(cur.sc&&player.pv)return; // the player stays, with its sign-in
     endScreen(i,nx,l);
   }
 }
