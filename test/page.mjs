@@ -321,7 +321,7 @@ T("SC: SoundCloud's own download button is on; signing in for it doesn't stop th
 T('SC: an old sign-in that stops every track is dropped, a closed track is still closed', scApp, async (p) => {
   const say = (on) => p.evaluate((signed) => dispatchEvent(new MessageEvent('message', { origin: 'https://w.soundcloud.com', source: player.f.contentWindow, data: { calmSc: 'signed', signed } })), on);
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await say(true); await p.evaluate(() => { window.f1 = player.f; __w.fire('ERROR'); }); await until(p, () => player.f !== f1); await playing(p, 's:11001'); ok(/انتهى/.test(await txt(p, '#toast')), 'not told');
-  await say(true); await p.evaluate(() => { set.auto = false; player.open('s:11003', 0, true); __w.fire('ERROR'); }); await until(p, () => /مقفول في بلدك/.test(document.querySelector('#msg').textContent));
+  await say(true); await p.evaluate(() => { set.auto = false; player.open('s:11003', 0, true); __w.play = () => {}; __w.fire('ERROR'); }); await until(p, () => /مقفول في بلدك/.test(document.querySelector('#msg').textContent));
 });
 T('SC: a pause while it loads holds, and play starts it', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { goTo(2); player.pauseVideo(); }); await p.waitForTimeout(300); eq(await p.evaluate(() => [player.id, player.st, __w.on]), ['s:11002', 2, 0]); await p.evaluate(() => player.playVideo()); await playing(p, 's:11002');
