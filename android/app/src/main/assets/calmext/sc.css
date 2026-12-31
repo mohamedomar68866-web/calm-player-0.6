@@ -1,5 +1,8 @@
-/* SoundCloud's own player inside Calm Player: its «Follow» button is the only way to its sign-in, so it says what it's used for */
-.sc-button-follow{font-size:0!important;width:auto!important;padding-inline:8px!important}
-.sc-button-follow::before{display:none!important}
-.sc-button-follow::after{content:"سجّل دخول SoundCloud";font-size:12px;line-height:inherit}
-html[data-calm-signed] .sc-button-follow{display:none!important}
+/* SoundCloud's own player inside Calm Player. Its sign-in is only behind «Follow» or «Like»: whichever of them this screen
+   has says what it's used for here (data-calm-in, set by sc.js), and once signed in both go. */
+.sc-button-follow,.sc-button-like{visibility:hidden!important}
+html:not([data-calm-signed]) [data-calm-in]{visibility:visible!important;display:block!important;position:fixed!important;right:4px!important;bottom:4px!important;z-index:99!important;
+  width:auto!important;height:32px!important;line-height:32px!important;margin:0!important;padding:0 12px!important;border:0!important;border-radius:16px!important;background:#0f5c4d!important;color:#fff!important;font-size:0!important}
+[data-calm-in] *{display:none!important}
+[data-calm-in]::before{display:none!important}
+[data-calm-in]::after{content:"سجّل دخول SoundCloud"!important;display:inline!important;position:static!important;background:none!important;font:600 13px/32px system-ui,sans-serif!important;color:#fff!important}

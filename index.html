@@ -249,7 +249,7 @@ form{margin-top:min(8vh,48px)}
     <div class="row"><button class="ghost" id="exp" type="button">نسخة احتياطية</button><input id="impf" type="file" accept="application/json,.json" class="vh"><label class="ghost" for="impf">استرجاع نسخة</label><button class="ghost" id="wipe" type="button">امسح كل البيانات</button></div>
     <p id="bmsg" class="mut" role="status"></p>
     <p class="mut" style="font-size:15px">مشغل هادئ مالوش سيرفر. السجل والقوائم والقنوات والملاحظات ومفتاح الـ API محفوظين على جهازك بس، وماحدش بيشوفهم غيرك. لو مسحت بيانات المتصفح أو التطبيق هيتمسحوا، فاعمل نسخة احتياطية كل فترة.</p>
-    <p class="mut" style="font-size:15px">التطبيق بيتكلم مع خدمات يوتيوب وجوجل (المشغل، الصور، العناوين، YouTube Data API، وخطوط جوجل)، ودول بيشوفوا عنوان الـ IP بتاعك وممكن يستخدموا كوكيز. باستخدامك للتطبيق إنت موافق على <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">شروط خدمة يوتيوب</a> و<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">سياسة خصوصية جوجل</a>. مشغل هادئ مش تابع ليوتيوب.</p>
+    <p class="mut" style="font-size:15px">التطبيق بيتكلم مع خدمات يوتيوب وجوجل (المشغل، الصور، العناوين، YouTube Data API، وخطوط جوجل)، ودول بيشوفوا عنوان الـ IP بتاعك وممكن يستخدموا كوكيز. باستخدامك للتطبيق إنت موافق على <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">شروط خدمة يوتيوب</a> و<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">سياسة خصوصية جوجل</a>. <span id="scpriv" class="hide">ولما تستخدم قسم SoundCloud بيتكلم مع خدمات SoundCloud كمان، وبيانات دخولك بتتكتب في صفحته هو. </span>مشغل هادئ مش تابع ليوتيوب.</p>
     <p class="mut" style="font-size:15px">الإصدار <span id="ver"></span> · <a href="https://github.com/mohamedomar68866-web/calm-player-0.6/issues/new" target="_blank" rel="noopener">بلّغ عن مشكلة</a></p>
   </details></div>
   <div id="tab-hist" class="hide"><form class="qf" id="hf" style="margin-top:0"><input id="hq" type="search" placeholder="دوّر في السجل" aria-label="دوّر في السجل" autocomplete="off"><button class="ghost" id="hclr" type="button">امسح السجل</button></form><ul id="hist"></ul><button class="ghost hide" id="hmore" style="margin-top:14px">أقدم</button></div>
@@ -2189,7 +2189,7 @@ function applySvc(){
   renderChans();clTab('all');
 }
 function scShow(){
-  if(!scOn)return;document.querySelector('.tabs [data-t="sc"]').classList.remove('hide');$('#scacct').classList.remove('hide');
+  if(!scOn)return;document.querySelector('.tabs [data-t="sc"]').classList.remove('hide');$('#scacct').classList.remove('hide');$('#scpriv').classList.remove('hide');
   scPrune();document.querySelector('label[for="u"]').textContent='الصق رابط يوتيوب أو SoundCloud';$('#u').placeholder='https://…';
 }
 /* a SoundCloud link in a description: it opens only when it belongs to a saved account */

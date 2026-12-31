@@ -28,7 +28,16 @@
     if (document.documentElement) { if (s) document.documentElement.dataset.calmSigned = '1'; else delete document.documentElement.dataset.calmSigned; }
     HOMES.forEach((o) => { try { window.parent.postMessage({ calmSc: 'signed', signed: s }, o); } catch (e) {} });
   };
-  setInterval(tell, 2000);
+  // the button that leads to the sign-in: «Follow», or «Like» on a narrow screen, where the player drops the other
+  const mark = () => {
+    if (signed() || !document.body) return;
+    const all = [...document.querySelectorAll('.sc-button-follow,.sc-button-like')], now = all.find((b) => b.hasAttribute('data-calm-in'));
+    if (now && now.isConnected) return;
+    const shown = (b) => { for (let x = b; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).display === 'none') return false; return true; };
+    const b = all.find((x) => x.matches('.sc-button-follow') && shown(x)) || all.find(shown);
+    if (b) b.setAttribute('data-calm-in', '1');
+  };
+  setInterval(() => { tell(); mark(); }, 1000);
   document.addEventListener('DOMContentLoaded', () => tell(true));
 
   window.addEventListener('message', (e) => {

@@ -151,7 +151,7 @@ adb shell am start -W -n $ACT >/dev/null; sleep 4; tap_text 'رجوع'; sleep 6;
 echo "--- 8: a Go+ track without a sign-in, and where the sign-in opens"
 adb shell "am start -W -n $ACT -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://soundcloud.com/coldplay/how-you-see-the-world-no-2-1" >/dev/null
 check "it says it is a preview" 'wait_text "30 ثانية"'; sleep 6; shot 14-sc-go; texts sc-go
-tap_text 'Follow' || tap_text 'سجّل دخول SoundCloud'
+tap_text 'سجّل دخول SoundCloud'
 check "the sign-in opens in its own window, on SoundCloud's page" 'wait_text secure.soundcloud.com'; sleep 10; shot 15-sc-signin; texts sc-signin
 tap_text 'إلغاء'; sleep 3; check "and closes" '! dump | grep -q secure.soundcloud.com'; shot 16-sc-back
 

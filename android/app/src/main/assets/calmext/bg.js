@@ -422,11 +422,11 @@ async function latest(id) {
   return (await channelTab({ id, tab: 'videos' })).items.slice(0, 15).map((v) => Object.assign(v, { ch: id }));
 }
 
-/* The embedded SoundCloud player offers its sign-in only behind its «Follow» button, which would also follow whoever made
-   the track. Calm Player uses that button for the sign-in alone (see sc.js), so the follow itself never leaves the phone. */
+/* The embedded SoundCloud player offers its sign-in only behind its «Follow» and «Like» buttons, which would also follow or
+   like. Calm Player uses them for the sign-in alone (see sc.js), so the follow or like itself never leaves the phone. */
 try {
-  browser.webRequest.onBeforeRequest.addListener((d) => ({ cancel: d.method !== 'GET' && d.method !== 'OPTIONS' }),
-    { urls: ['https://api-widget.soundcloud.com/me/followings*', 'https://api-v2.soundcloud.com/me/followings*'] }, ['blocking']);
+  browser.webRequest.onBeforeRequest.addListener((d) => ({ cancel: !/^(GET|HEAD|OPTIONS)$/.test(d.method) && /\/(followings|track_likes|playlist_likes)\b/.test(new URL(d.url).pathname) }),
+    { urls: ['https://api-widget.soundcloud.com/*', 'https://api-v2.soundcloud.com/*'] }, ['blocking']);
 } catch (e) {}
 
 /* ---------- SoundCloud: public pages of the accounts the user saved ----------
