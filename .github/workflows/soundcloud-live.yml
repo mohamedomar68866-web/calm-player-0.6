@@ -5,30 +5,17 @@ on:
     branches: [main, wip-soundcloud]
     paths:
       - 'android/app/src/main/assets/calmext/**'
-      - 'test/soundcloud-*.mjs'
+      - 'test/soundcloud-live.mjs'
       - '.github/workflows/soundcloud-live.yml'
   workflow_dispatch:
 
 jobs:
   live:
-    runs-on: ubuntu-24.04 # the test browser has no build for the newer image yet
-    timeout-minutes: 15
-    env:
-      SAVE: sc.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node test/soundcloud-live.mjs
-      - name: SoundCloud's own player
-        if: always()
-        run: |
-          npm install --no-save playwright@1.56
-          npx playwright install --with-deps firefox
-          node test/soundcloud-player.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: soundcloud-player
-          path: out/

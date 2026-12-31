@@ -37,5 +37,4 @@ await step('go', async () => { const seen = [];
     for (const tab of ['popular', 'albums', 'videos']) { const t = await call('scTab', { id: r.item.id.slice(2), tab, limit: 200 }); if (tab === 'albums') { for (const x of t.items.slice(0, 3)) all.push(...(await call('scList', { id: x.id.slice(3) })).items); } else all.push(...t.items); }
     const pv = all.filter((x) => x.pv); seen.push(n + ' ' + pv.length + ' previews and ' + all.filter((x) => x.no).length + ' closed of ' + all.length); if (pv[0]) { go = pv[0]; break; } } catch (e) { seen.push(n + ' ' + e.message); } }
   ok('Go+ tracks are marked as previews', !!go, seen.join('; ') + ' ' + j(go || null)); });
-if (process.env.SAVE) fs.writeFileSync(process.env.SAVE, JSON.stringify({ track, go, more: first && first.items.slice(1, 3), list }));
 console.log('failures: ' + bad); process.exit(bad ? 1 : 0);

@@ -200,6 +200,7 @@ form{margin-top:min(8vh,48px)}
 .cm .rep .cm:last-child{border:0}
 #vside{max-width:720px;margin:0 auto;padding:0 18px 40px}
 .th.sq{aspect-ratio:1;flex-basis:72px}.th.sq.sm{flex-basis:60px}#cont .th.sq{width:auto;aspect-ratio:16/9}#cont .th.sq img{object-fit:contain}
+#cgrid .th.sq,.cards .th.sq{flex-basis:76px}
 #stage.snd{aspect-ratio:auto;height:166px;background:none}
 #scnote{padding:8px 18px;margin:0;font-size:15px}
 #view.sc .dl,#view.sc .dl+div{display:none}
@@ -240,9 +241,9 @@ form{margin-top:min(8vh,48px)}
     <p class="mut">سجّل دخول مرة واحدة بالحساب المشترك في العضوية، وارجع هنا. المشغل جوه التطبيق هيستخدم نفس الحساب. لو فتحت التطبيق متثبت على الموبايل، سجّل من كروم على نفس الموبايل.</p>
     <div class="row"><a class="go" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2F">سجّل دخول يوتيوب</a></div>
   </details>
-  <details id="scacct" class="hide"><summary>حساب SoundCloud (لاشتراك Go+)</summary>
-    <p class="mut">المقاطع العادية بتشتغل كاملة من غير حساب. لو عندك اشتراك Go+: شغّل أي مقطع ودوس «سجّل دخول SoundCloud» جوه المشغل، واكتب بياناتك في صفحة SoundCloud نفسها. بعدها مقاطع Go+ تشتغل كاملة.</p>
-    <p class="mut">SoundCloud ساعات بيخرّجك من مشغّله بعد حوالي ساعة. لو مقطع Go+ رجع 30 ثانية بس، دوس نفس الزرار تاني.</p>
+  <details id="scacct" class="hide"><summary>حساب SoundCloud (لاشتراك Go+‎)</summary>
+    <p class="mut">المقاطع العادية بتشتغل كاملة من غير حساب. لو عندك اشتراك Go+‎: شغّل أي مقطع ودوس «سجّل دخول SoundCloud» جوه المشغل، واكتب بياناتك في صفحة SoundCloud نفسها. بعدها مقاطع Go+‎ تشتغل كاملة.</p>
+    <p class="mut">SoundCloud ساعات بيخرّجك من مشغّله بعد حوالي ساعة. لو مقطع Go+‎ رجع 30 ثانية بس، دوس نفس الزرار تاني.</p>
   </details>
   <details id="about"><summary>البيانات والخصوصية</summary>
     <div class="row"><button class="ghost" id="exp" type="button">نسخة احتياطية</button><input id="impf" type="file" accept="application/json,.json" class="vh"><label class="ghost" for="impf">استرجاع نسخة</label><button class="ghost" id="wipe" type="button">امسح كل البيانات</button></div>
@@ -1624,7 +1625,7 @@ function card(v,ref,withCh,why){
   const p=progOf(v.id),pct=p.done?100:p.dur?Math.min(100,p.t/p.dur*100|0):0;
   if(v.type==='s')return `<li ${at}><button class="item"><span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/oar2.jpg" alt="" loading="lazy" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg'">${pct?`<i style="width:${pct}%"></i>`:''}</span><span class="t" data-id="${esc(v.id)}">${esc(v.title||ttl(v.id)||'…')}</span><span class="m">${esc(v.views||'')}</span></button>${dots}</li>`;
   const meta=[withCh&&chans[v.ch]?chans[v.ch].name:'',v.views,whenOf(v),v.members?'للأعضاء':'',v.soon?'لسه ما بدأش':'',p.done?'خلصته ✓':''].filter(Boolean);
-  if(v.pv)meta.push('معاينة بس من غير Go+');if(v.no)meta.push('مقفول في بلدك');
+  if(v.pv)meta.push('معاينة بس من غير Go+‎');if(v.no)meta.push('مقفول في بلدك');
   return `<li ${at}><button class="item hi">${isSc(v.id)?'<span class="th sq">'+scThumb(v.id):`<span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`}${v.live?'<b class="live">مباشر</b>':v.dur?`<b>${esc(v.dur)}</b>`:''}${pct?`<i style="width:${pct}%"></i>`:''}</span><span class="tx"><span class="t" data-id="${esc(v.id)}">${esc(v.title||ttl(v.id)||'…')}</span><span class="m">${meta.map(esc).join(' · ')}</span>${why?`<span class="m why">${why}</span>`:''}</span></button>${dots}</li>`;
 }
 /* a tap on an entry: its ⋮ menu, or open it */
@@ -2119,7 +2120,7 @@ class ScPlayer{
 }
 /* the line under the player about previews and the sign-in */
 function scNote(html){const n=$('#scnote');n.innerHTML=html;n.classList.toggle('hide',!html)}
-function scPreview(){scNote(scSigned?'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+. لو اشتراكك شغّال، SoundCloud ممكن يكون خرّجك (بيعمل كده كل فترة): <button type="button" class="link" data-n="out">سجّل دخول تاني</button>':'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+. لو عندك اشتراك، دوس «سجّل دخول SoundCloud» اللي جوه المشغل فوق.')}
+function scPreview(){scNote(scSigned?'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو اشتراكك شغّال، SoundCloud ممكن يكون خرّجك (بيعمل كده كل فترة): <button type="button" class="link" data-n="out">سجّل دخول تاني</button>':'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو عندك اشتراك، دوس «سجّل دخول SoundCloud» اللي جوه المشغل فوق.')}
 $('#scnote').addEventListener('click',e=>{if(e.target.dataset.n==='out'&&player&&player.f)player.f.contentWindow.postMessage({calmSc:'out'},SCW)});
 addEventListener('message',e=>{
   if(e.origin!==SCW||!e.data||e.data.calmSc!=='signed'||!(player instanceof ScPlayer)||!player.f||e.source!==player.f.contentWindow)return;
@@ -2164,7 +2165,7 @@ function applySvc(){
   const s=svc==='sc',t=(q,a,b)=>{$(q).textContent=s?a:b},ph=(q,a,b)=>{$(q).placeholder=s?a:b;$(q).setAttribute('aria-label',s?a:b)};
   t('#cltabs [data-c="all"]','حساباتي','قنواتي');
   ['#gsq','#gq'].forEach(q=>ph(q,'دوّر في كل حساباتك','دوّر في كل قنواتك'));ph('#cq','دوّر جوه الحساب','دوّر جوه القناة');
-  $('#cu').placeholder=s?'رابط الحساب على SoundCloud أو اسمه':NATIVE()?'رابط القناة (@الاسم أو /channel/)':'رابط القناة أو @الاسم';
+  $('#cu').placeholder=s?'رابط الحساب أو اسمه':NATIVE()?'رابط القناة (@الاسم أو /channel/)':'رابط القناة أو @الاسم';
   $('#tab-chan').classList.toggle('sc',s);$('#cmsg').textContent='';$('#cu').value='';$('#gsq').value='';$('#cnewm').textContent='';
   renderChans();clTab('all');
 }
