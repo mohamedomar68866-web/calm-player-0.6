@@ -50,6 +50,7 @@ public class ScService extends Service {
     AudioManager audio;
     AudioFocusRequest focus;
     boolean hasFocus, resumeOnFocus, noisyOn;
+    long pausedAt; // when this service last asked the page to pause; what the page says just after may still be from before
     PowerManager.WakeLock wake;
     String artUrl = "";
     Bitmap art;
@@ -60,14 +61,17 @@ public class ScService extends Service {
             if (resumeOnFocus) { resumeOnFocus = false; MainActivity.scCommand("play"); }
         } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
             hasFocus = false; resumeOnFocus = false;
-            MainActivity.scCommand("pause");
+            pause();
         } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            if (playing()) { resumeOnFocus = true; MainActivity.scCommand("pause"); }
+            hasFocus = false;
+            if (playing()) { resumeOnFocus = true; pause(); }
         } // a short sound (CAN_DUCK): Android lowers the volume by itself
     };
     final BroadcastReceiver noisy = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { MainActivity.scCommand("pause"); }
+        @Override public void onReceive(Context c, Intent i) { pause(); }
     };
+
+    void pause() { pausedAt = android.os.SystemClock.elapsedRealtime(); MainActivity.scCommand("pause"); }
 
     /** From the page, on any thread. state: play, pause or stop. */
     static void update(Context ctx, JSONObject o) {
@@ -75,7 +79,7 @@ public class ScService extends Service {
         new Handler(Looper.getMainLooper()).post(() -> {
             String st = o.optString("state");
             now = o;
-            if (st.equals("stop")) { if (self != null) self.finish(); return; }
+            if (st.equals("stop")) { MainActivity.scQueue.clear(); if (self != null) self.finish(); return; }
             if (self != null) { self.show(); return; }
             if (!st.equals("play")) return; // nothing was playing yet
             try { app.startForegroundService(new Intent(app, ScService.class)); }
@@ -147,9 +151,13 @@ public class ScService extends Service {
         session.setActive(true);
         ui.removeCallbacks(idle);
         if (play) {
-            resumeOnFocus = false;
             if (!wake.isHeld()) wake.acquire();
-            if (!hasFocus) askFocus();
+            if (pausedAt > 0 && android.os.SystemClock.elapsedRealtime() - pausedAt < 1500) {
+                ui.postDelayed(this::show, 1600); // our pause is still on its way
+            } else {
+                resumeOnFocus = false;
+                if (!hasFocus) askFocus();
+            }
             if (!noisyOn) { registerNoisy(); noisyOn = true; }
         } else {
             if (wake.isHeld()) wake.release();
@@ -169,7 +177,7 @@ public class ScService extends Service {
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setOnAudioFocusChangeListener(onFocus, ui).build();
         hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        if (!hasFocus) MainActivity.scCommand("pause"); // e.g. during a call
+        if (!hasFocus) pause(); // e.g. during a call
     }
 
     Notification.Action action(int icon, String label, String cmd, int code) {
@@ -219,6 +227,7 @@ public class ScService extends Service {
     }
 
     void finish() {
+        if (self == this) self = null; // a track started right after this gets a service of its own
         ui.removeCallbacks(idle);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();

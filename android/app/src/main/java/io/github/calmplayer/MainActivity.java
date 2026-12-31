@@ -715,6 +715,7 @@ public class MainActivity extends Activity {
 
     static void scCommand(String cmd) {
         scUi.post(() -> {
+            android.util.Log.i("CalmSc", "button " + cmd + (scWaiter != null ? "" : " (page not listening yet)"));
             GeckoResult<Object> w = scWaiter;
             if (w != null) { scWaiter = null; scUi.removeCallbacks(scNothing); w.complete(cmd); return; }
             if (scQueue.size() >= 4) scQueue.poll();

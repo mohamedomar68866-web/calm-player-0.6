@@ -291,6 +291,23 @@ T('SC: links, YouTube to SoundCloud and back', scApp, async (p) => {
   await p.fill('#u', 'https://youtu.be/oldvideo001'); await p.press('#u', 'Enter'); await until(p, () => window.__p && window.__p.st === 1); eq(await p.evaluate(() => [document.querySelector('#stage').className, window.__now.state, player instanceof ScPlayer]), ['', 'stop', false]); await p.goBack();
   await p.fill('#u', 'https://soundcloud.com/u11/sets/a'); await p.press('#u', 'Enter'); await playing(p, 's:11000'); await p.goBack(); await p.fill('#u', 'https://soundcloud.com/discover'); await p.press('#u', 'Enter'); await until(p, () => /مش مقطع/.test(document.querySelector('#err').textContent));
 });
+T('SC: a preview keeps the place and ✓ from before, and signing in goes back to it', { ...scApp, store: { ...scStore, 'calm-player-history-v1': { 'v:s:11007': { v: 's:11007', title: 'مقطع رقم 7', t: 300, dur: 600, chan: 's:11', updated: 9 }, 'v:s:11017': { v: 's:11017', title: 'مقطع رقم 17', t: 0, dur: 600, done: true, chan: 's:11', updated: 8 } } } }, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => player.pv); await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 9000 }); save(false); }); eq(await p.evaluate(() => [hist['v:s:11007'].t, hist['v:s:11007'].done, player.back()]), [300, false, 300]);
+  await p.goBack(); await p.waitForTimeout(80); await p.locator('#cgrid .item').nth(17).click(); await playing(p, 's:11017'); await until(p, () => player.pv); await p.evaluate(() => save(false)); eq(await p.evaluate(() => hist['v:s:11017'].done), true);
+});
+T('SC: a pause while it loads holds, and play starts it', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { goTo(2); player.pauseVideo(); }); await p.waitForTimeout(300); eq(await p.evaluate(() => [player.id, player.st, __w.on]), ['s:11002', 2, 0]); await p.evaluate(() => player.playVideo()); await playing(p, 's:11002');
+});
+T('SC: a track that never starts is not called playing, and starts when the network is back', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { __w.realLoad = __w.load; __w.load = () => {}; goTo(2); player.stuck(player.n); }); await until(p, () => window.__now.state === 'pause'); await p.evaluate(() => { __w.load = __w.realLoad; dispatchEvent(new Event('online')); }); await playing(p, 's:11002');
+});
+T('SC: a closed track does not stop the list; a track gone from its list plays alone', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => __w.fire('ERROR')); await playing(p, 's:11002');
+  await p.evaluate(() => play({ list: 'sl:115', v: 's:11060', t: 50 })); await playing(p, 's:11060'); eq(await p.evaluate(() => cur.list), undefined);
+});
+T('SC: play on the lock screen after a single track ended', scApp, async (p) => {
+  await until(p, () => scOn); await p.fill('#u', 'https://soundcloud.com/u11/t9'); await p.press('#u', 'Enter'); await playing(p, 's:11009'); await until(p, () => window.__press); await p.evaluate(() => __w.end()); await until(p, () => hold); await p.evaluate(() => { const f = window.__press; window.__press = null; f('play'); }); await playing(p, 's:11009');
+});
 T('SC: buttons of the notification', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await until(p, () => window.__now && window.__now.state === 'play' && window.__press); eq(await p.evaluate(() => [__now.title, __now.artist, __now.next, __now.prev]), ['مقطع رقم 1', 'أحمد', true, true]);
   const press = async (c) => { await until(p, () => window.__press); await p.evaluate((x) => { const f = window.__press; window.__press = null; f(x); }, c); };

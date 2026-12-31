@@ -514,6 +514,7 @@ function play(p){
       onStateChange:onState,
       onError:e=>{
         $('#msg').textContent=cur&&cur.sc?'المقطع ده مش متاح (اتمسح، أو خاص، أو مقفول في بلدك). ':[101,150,153].includes(e.data)?'صاحب الفيديو منع تشغيله خارج يوتيوب. ':'الرابط مش شغال أو الفيديو مش متاح. ';
+        if(cur&&cur.sc&&set.auto!==false&&nextIdx()>=0&&(cur.bad=(cur.bad||0)+1)<=5){const c=cur,id=curVid();setTimeout(()=>{if(cur===c&&curVid()===id&&player.st===-1)goTo(nextIdx())},1500);return} // the list doesn't stop at one closed track
         const n=nextIdx();if(n>=0){const b=document.createElement('button');b.className='link';b.textContent='شغّل اللي بعده';b.onclick=()=>{$('#msg').textContent='';goTo(n)};$('#msg').appendChild(b)}
       }
     }});
@@ -525,9 +526,11 @@ async function openScList(p){
   toast('بفتح القايمة…');const at=[cur,cc,gs];
   try{
     const ids=await srcSc.list(p.list);if(at[0]!==cur||at[1]!==cc||at[2]!==gs)return; // he moved on meanwhile
-    $('#toast').innerHTML='';if(!ids.length){toast('القايمة دي فاضية.');return}
-    const i=p.v?ids.indexOf(p.v):-1;play({...p,ids,pos:i>=0?i:null});
-  }catch(e){toast(scErr(e))}
+    $('#toast').innerHTML='';
+    const i=p.v?ids.indexOf(p.v):-1;if(p.v&&i<0){play({v:p.v,t:p.t,chan:p.chan});return} // no longer in that list
+    if(!ids.length){toast('القايمة دي فاضية.');return}
+    play({...p,ids,pos:i>=0?i:null});
+  }catch(e){if(at[0]===cur&&p.v)play({v:p.v,t:p.t,chan:p.chan});else toast(scErr(e))}
 }
 const setTitle=t=>{$('#ttl').textContent=t;$('#vttl').textContent=t};
 /* Shorts stay out of ordinary playlists; a saved channel's own Shorts, and what the user put in a list himself, play as they are */
@@ -556,6 +559,7 @@ function onState(e){
   clearInterval(tick);brkAcc();
   /* end screen is up: the playlist may auto-advance behind it, keep the next video paused until the user chooses */
   if(hold&&(e.data===1||e.data===3)){try{player.pauseVideo()}catch(_){}return}
+  if(e.data===1)cur.bad=0;
   if(e.data===1||e.data===5){markCur();skipShort();renderNotes();loadInfo();growQueue();checkShorts()}
   if(e.data===1){
     const d=player.getVideoData();if(d&&d.title)setTitle(d.title);$('#msg').textContent='';
@@ -615,13 +619,13 @@ function save(done){
   if(!player||!cur||!player.getCurrentTime) return;
   try{
     if(player.getPlayerState()===0)done=true;
-    const pv=!!player.pv;if(pv)done=false; // a 30-second preview isn't the track: it leaves no place and no ✓
+    const pv=!!cur.sc&&player.pv; // a 30-second preview isn't the track: the place and the ✓ stay as they were
     const d=player.getVideoData()||{},vid=d.video_id||cur.v;if(!vid)return;
     /* a video that hasn't loaded yet (no length) doesn't get a history entry */
     if(!hist['v:'+vid]&&!(player.getDuration()>0))return;
     const e=hist['v:'+vid]=hist['v:'+vid]||{};
     const real=cur.list&&!cur.queue;
-    Object.assign(e,{done:!!done,ptitle:real?cur.ptitle:undefined,list:real?cur.list:null,chan:cur.chan||undefined,v:vid,t:done||pv?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
+    Object.assign(e,{done:pv?!!e.done:!!done,ptitle:real?cur.ptitle:undefined,list:real?cur.list:null,chan:cur.chan||undefined,v:vid,t:pv?e.t||0:done?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
     if(real){e.index=Math.max(0,pos());if(!cur.target||cur.target.v===vid)hist['p:'+cur.list]={ptr:1,v:vid,index:e.index,title:e.title,updated:e.updated}}else delete e.index;
     persist();
     if(cur.sc)scKeep([vid]);
@@ -1651,7 +1655,7 @@ function listMenu(p,redraw){
   }));
 }
 function saveList(list,name,ids){
-  const sec=isScL(list)?scOf(list).sec:'';saved[list]={name:name||'قائمة محفوظة',ids:ids.filter(id=>!shorts.has(id)),created:Date.now(),...(sec?{sec}:{})};persistSaved();
+  const sec=isScL(list)?scOf(list).sec:'';saved[list]={name:name||'قائمة محفوظة',ids:ids.filter(id=>!shorts.has(id)),created:Date.now(),...(sec?{sec}:{})};persistSaved();if(isScL(list))scKeep(ids);
   ids.forEach(id=>{const t=seenT.get(id);if(t&&!titles[id])titles[id]=t});try{localStorage.setItem('calm-titles',JSON.stringify(titles))}catch(e){}
   renderSaved();
 }
@@ -1946,7 +1950,8 @@ const srcSc={
   },
   async list(id,onPage){
     const r=await native('scList',{id:num(id),sec:scSec(id)}),out=r.items.map(x=>scItem(x).id);
-    scKeep(out);if(onPage)onPage(out);return out;
+    if(r.sec){scMeta[id]={sec:r.sec};svj(SCM,scMeta)} // a private list opens again only with its secret part
+    if(saved[id])scKeep(out);if(onPage)onPage(out);return out;
   }
 };
 const num=id=>String(id||'').replace(/^sl?:/,'');
@@ -1962,8 +1967,13 @@ const scOf=id=>scSeen.get(id)||scMeta[id]||{};
 const scSec=k=>scOf(k).sec||(saved[k]||{}).sec||'';
 /* kept on the phone for what is in the history or a list */
 function scKeep(ids){
-  let n=0;ids.forEach(id=>{const x=scSeen.get(id);if(!x)return;const o={art:x.art||x.thumb||'',by:x.by||'',link:x.link||'',ch:x.ch||'',ms:x.ms||0};if(x.sec)o.sec=x.sec;if(x.pv)o.pv=1;scMeta[id]=o;n++});
+  let n=0;ids.forEach(id=>{const x=scSeen.get(id);if(!x)return;const o={art:x.art||x.thumb||'',by:x.by||'',link:x.link||'',ch:x.ch||'',ms:x.ms||0};if(x.sec)o.sec=x.sec;if(x.pv)o.pv=1;if(JSON.stringify(o)!==JSON.stringify(scMeta[id])){scMeta[id]=o;n++}});
   if(n)svj(SCM,scMeta);
+}
+/* drops what is no longer in the history, a list or the notes */
+function scPrune(){
+  const use=new Set(Object.keys(notes));Object.values(hist).forEach(e=>{if(e){use.add(e.v);use.add(e.list)}});Object.keys(saved).forEach(k=>{use.add(k);saved[k].ids.forEach(id=>use.add(id))});
+  let n=0;for(const id in scMeta)if(!use.has(id)){delete scMeta[id];n++}if(n)svj(SCM,scMeta);
 }
 const scThumb=id=>{const a=scOf(id).art;return a?`<img src="${esc(a)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:''};
 
@@ -2066,7 +2076,7 @@ class ScPlayer{
   loadVideoById(a){this.l=[];this.i=-1;this.open(a.videoId,a.startSeconds||0,true)}
   playVideoAt(i){if(i<0||i>=this.l.length)return;this.i=i;this.open(this.l[i],0,true)}
   open(id,at,go){
-    const m=scOf(id),my=++this.n;this.id=id;this.t=at;this.at=at;this.d=(m.ms||0)/1000;this.pv=false;this.moved=false;this.ended=false;this.st=3;scNote('');
+    const m=scOf(id),my=++this.n;this.id=id;this.t=at;this.at=at;this.d=(m.ms||0)/1000;this.pv=false;this.moved=false;this.ended=false;this.held=false;this.lost=false;this.st=3;scNote('');
     const url='https://api.soundcloud.com/tracks/'+num(id)+(m.sec?'?secret_token='+encodeURIComponent(m.sec):''),
       op={auto_play:!!go,hide_related:true,show_comments:false,show_user:true,show_reposts:false,show_teaser:false,visual:false,buying:false,sharing:false,download:false,show_playcount:false,color:'#0f5c4d'};
     if(!this.w){
@@ -2083,7 +2093,7 @@ class ScPlayer{
   }
   /* what the player still says about the track before this one */
   old(e){return e.soundId!=null&&String(e.soundId)!==num(this.id)}
-  ready(){this.sendRate();this.f.contentWindow.postMessage({calmSc:'state'},SCW);this.check();if(this.go)this.w.play()}
+  ready(){this.sendRate();this.f.contentWindow.postMessage({calmSc:'state'},SCW);this.check();if(this.held)setTimeout(()=>{this.held=false},2500);else if(this.go)this.w.play()}
   check(){
     const my=this.n;this.w.getCurrentSound(s=>{
       if(my!==this.n||this.dead||!s||String(s.id)!==num(this.id))return;
@@ -2094,7 +2104,9 @@ class ScPlayer{
       scKeep([this.id]);scTell();
     });
   }
-  playing(e){if(this.old(e))return;clearTimeout(this.wd);this.sendRate();if(this.at>0&&!this.moved)this.jump();this.ended=false;if(this.st!==1){this.check();this.emit(1)}}
+  playing(e){
+    if(this.old(e))return;if(this.held){this.held=false;this.w.pause();return} // a pause asked for while it was still loading
+    clearTimeout(this.wd);this.lost=false;this.sendRate();if(this.at>0&&!this.moved)this.jump();this.ended=false;if(this.st!==1){this.check();this.emit(1)}}
   progress(e){
     if(this.old(e)||this.ended)return;const p=(e.currentPosition||0)/1000;
     if(this.at>0){ // on its way to where he stopped
@@ -2107,11 +2119,17 @@ class ScPlayer{
   finish(){if(this.ended)return;this.ended=true;clearTimeout(this.wd);if(this.pv){this.emit(0);return}this.t=this.d;this.emit(0)}
   fail(){clearTimeout(this.wd);if(this.dead)return;this.st=-1;scTell();this.o.events.onError({data:'sc'})}
   /* nothing came: no network, or a track that isn't allowed here */
-  stuck(my){if(my!==this.n||this.dead||this.st===1)return;if(navigator.onLine===false){$('#msg').textContent='النت فصل. جرب تاني.';return}$('#msg').textContent='المقطع لسه مابدأش. دوس ▶ في المشغل، ولو ماشتغلش يبقى مقفول أو النت ضعيف.'}
+  stuck(my){
+    if(my!==this.n||this.dead||this.st===1)return;this.st=2;this.go=false;this.lost=true;scTell();
+    if(navigator.onLine===false){$('#msg').textContent='النت فصل. هيكمّل لوحده لما يرجع.';return}$('#msg').textContent='المقطع لسه مابدأش. دوس ▶ في المشغل، ولو ماشتغلش يبقى مقفول أو النت ضعيف.';
+  }
+  /* starts SoundCloud's player over, e.g. after signing out */
+  restart(){const h=document.createElement('div');this.f.replaceWith(h);this.host=h;this.w=this.f=null;this.open(this.id,this.back(),false)}
+  back(){const e=hist['v:'+this.id]||{};return this.pv?(e.done?0:e.t||0):this.getCurrentTime()}
   getPlaylist(){return this.l.length?this.l:null}getPlaylistIndex(){return this.i}
   getVideoData(){return {video_id:this.id,title:titles[this.id]||seenT.get(this.id)||(hist['v:'+this.id]||{}).title||''}}
   getCurrentTime(){return this.at>0?this.at:this.t}getDuration(){return this.d}getPlayerState(){return this.st}
-  playVideo(){if(this.st===0){this.ended=false;this.w.seekTo(0)}this.w&&this.w.play()}pauseVideo(){this.w&&this.w.pause()}stopVideo(){this.pauseVideo()}
+  playVideo(){this.held=false;this.go=true;if(this.st===0){this.ended=false;this.w.seekTo(0)}this.w&&this.w.play()}pauseVideo(){if(this.st===3&&this.go){this.go=false;this.held=true;clearTimeout(this.wd);this.st=2;scTell()}this.w&&this.w.pause()}stopVideo(){this.pauseVideo()}
   seekTo(s){if(this.pv)s=Math.min(s,29);this.at=0;this.t=s;this.ended=false;this.w&&this.w.seekTo(s*1000);scTell()}
   setPlaybackRate(r){this.rate=r;this.sendRate();scTell()}getPlaybackRate(){return this.rate}
   sendRate(){try{this.f.contentWindow.postMessage({calmSc:'rate',rate:this.rate},SCW)}catch(e){}}
@@ -2121,12 +2139,13 @@ class ScPlayer{
 /* the line under the player about previews and the sign-in */
 function scNote(html){const n=$('#scnote');n.innerHTML=html;n.classList.toggle('hide',!html)}
 function scPreview(){scNote(scSigned?'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو اشتراكك شغّال، SoundCloud ممكن يكون خرّجك (بيعمل كده كل فترة): <button type="button" class="link" data-n="out">سجّل دخول تاني</button>':'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو عندك اشتراك، دوس «سجّل دخول SoundCloud» اللي جوه المشغل فوق.')}
-$('#scnote').addEventListener('click',e=>{if(e.target.dataset.n==='out'&&player&&player.f)player.f.contentWindow.postMessage({calmSc:'out'},SCW)});
+$('#scnote').addEventListener('click',e=>{const p=player;if(e.target.dataset.n!=='out'||!p||!p.f)return;p.f.contentWindow.postMessage({calmSc:'out'},SCW);setTimeout(()=>{if(player===p&&!p.dead)p.restart()},500)});
+addEventListener('online',()=>{const p=player;if(p instanceof ScPlayer&&p.lost&&!p.dead){$('#msg').textContent='';p.open(p.id,p.getCurrentTime(),true)}});
 addEventListener('message',e=>{
   if(e.origin!==SCW||!e.data||e.data.calmSc!=='signed'||!(player instanceof ScPlayer)||!player.f||e.source!==player.f.contentWindow)return;
   const now=!!e.data.signed,was=scSigned;scSigned=now;svSigned(now);
   if(now===was)return;
-  if(now&&player.w){toast('سجّلت دخول SoundCloud.');const at=player.pv?0:player.getCurrentTime();player.open(player.id,at,true)} // the same track again, now as his account hears it
+  if(now&&player.w){toast('سجّلت دخول SoundCloud.');player.open(player.id,player.back(),true)} // the same track again, now as his account hears it
   else if(!now&&player.pv)scPreview();
 });
 function svSigned(on){try{on?localStorage.setItem('calm-sc-in','1'):localStorage.removeItem('calm-sc-in')}catch(e){}}
@@ -2150,7 +2169,7 @@ async function scListen(){
   while(scOnAir){
     let c='';try{c=await native('scWait')}catch(e){await new Promise(r=>setTimeout(r,1500))}
     if(!c||!(player instanceof ScPlayer))continue;
-    if(c==='play'){if(hold){const h=hold;unhold();goTo(h.nx>=0?h.nx:h.i)}else player.playVideo()}
+    if(c==='play'){if(hold){const h=hold;unhold();if(cur.list)goTo(h.nx>=0?h.nx:h.i);else player.playVideo()}else player.playVideo()}
     else if(c==='pause')player.pauseVideo();
     else if(c==='next'){const n=nextIdx();if(n>=0){unhold();goTo(n)}}
     else if(c==='prev'){const n=prevIdx();if(n>=0&&player.getCurrentTime()<5){unhold();goTo(n)}else{unhold();player.seekTo(0)}}
@@ -2171,7 +2190,7 @@ function applySvc(){
 }
 function scShow(){
   if(!scOn)return;document.querySelector('.tabs [data-t="sc"]').classList.remove('hide');$('#scacct').classList.remove('hide');
-  document.querySelector('label[for="u"]').textContent='الصق رابط يوتيوب أو SoundCloud';$('#u').placeholder='https://…';
+  scPrune();document.querySelector('label[for="u"]').textContent='الصق رابط يوتيوب أو SoundCloud';$('#u').placeholder='https://…';
 }
 /* a SoundCloud link in a description: it opens only when it belongs to a saved account */
 async function openScSaved(url){

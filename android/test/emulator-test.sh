@@ -142,9 +142,9 @@ H1=$(heard); log "heard: $H1 s"; check "a track plays" '[ "$H1" -gt 3 ]'
 log "media: $(media)"; check "the phone knows it is playing" 'media | grep -qE "PLAYING|=3"'
 adb shell input keyevent HOME; sleep 5; adb shell input keyevent 26; sleep 45
 H2=$(heard); log "heard with the screen off: $H2 s"; check "it goes on with the screen off" '[ "$H2" -gt $((H1+20)) ]'
-adb shell input keyevent 127; sleep 6; log "media: $(media)"; check "the lock screen's pause works" 'media | grep -qE "PAUSED|=2"'
-adb shell input keyevent 126; sleep 8; check "and its play" 'media | grep -qE "PLAYING|=3"'
-adb shell input keyevent 87; sleep 20; H3=$(heard); log "after next: $H3 s, $(media)"; check "and its next track" '[ "$H3" -lt "$H2" ] && [ "$H3" -gt 0 ]'
+adb shell cmd media_session dispatch pause; sleep 6; log "media: $(media)"; check "the lock screen's pause works" 'media | grep -qE "PAUSED|=2"'
+adb shell cmd media_session dispatch play; sleep 8; check "and its play" 'media | grep -qE "PLAYING|=3"'
+adb shell cmd media_session dispatch next; sleep 20; H3=$(heard); log "after next: $H3 s, $(media)"; check "and its next track" '[ "$H3" -lt "$H2" ] && [ "$H3" -gt 0 ]'
 adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 2
 adb shell cmd statusbar expand-notifications; sleep 3; shot 13-sc-notification; adb shell cmd statusbar collapse; sleep 1
 adb shell am start -W -n $ACT >/dev/null; sleep 4; tap_text 'رجوع'; sleep 6; log "media after back: $(media)"; check "back stops it" '! media | grep -qE "PLAYING|=3"'

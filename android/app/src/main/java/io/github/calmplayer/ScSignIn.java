@@ -83,7 +83,7 @@ class ScSignIn {
         if (h.equals("secure.soundcloud.com") || h.equals("api-auth.soundcloud.com")) return true;
         // where the player gets its answer back
         if (h.equals("w.soundcloud.com")) return !p.startsWith("/player") || p.contains("callback");
-        if (h.equals("soundcloud.com") || h.equals("api.soundcloud.com")) return p.startsWith("/connect") || p.startsWith("/soundcloud-callback");
+        if (h.equals("soundcloud.com") || h.equals("api.soundcloud.com")) return p.equals("/connect") || p.startsWith("/connect/") || p.startsWith("/soundcloud-callback");
         if (h.equals("appleid.apple.com") || h.equals("account.apple.com")) return true;
         if ((h.equals("www.facebook.com") || h.equals("m.facebook.com") || h.equals("facebook.com")))
             return p.startsWith("/login") || p.startsWith("/dialog") || p.startsWith("/checkpoint") || p.startsWith("/two_") || p.startsWith("/privacy/consent") || p.startsWith("/oidc") || p.matches("/v\\d+\\.\\d+/dialog/.*");
@@ -109,6 +109,7 @@ class ScSignIn {
                 return allowed(uri) ? GeckoResult.fromValue(open()) : null;
             }
             @Override public void onLocationChange(GeckoSession x, String url, java.util.List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
+                if (url != null && !allowed(url)) { a.ui.post(() -> closeOne(x)); return; } // moved on without a load
                 if (x == windows.peek()) where.setText(host(url)); // whose page the login is being typed into
             }
         });
