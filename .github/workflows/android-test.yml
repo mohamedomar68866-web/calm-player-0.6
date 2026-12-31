@@ -25,6 +25,9 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Test this commit's page, not the one on the site
+        run: bash android/test/use-this-page.sh
+
       - name: Build the test version (one APK that also runs on the emulator)
         run: gradle -p android assembleDebug -PallAbis --no-daemon
 
@@ -43,6 +46,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash android/test/emulator-test.sh
+
+      - name: Small screenshots in the log
+        if: always()
+        run: bash test/shots-to-log.sh out
 
       - name: Keep the screenshots and results
         if: always()

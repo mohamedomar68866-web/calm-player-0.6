@@ -55,5 +55,10 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <!-- keeps SoundCloud playing with the screen off, with lock-screen and notification controls -->
+        <service
+            android:name=".ScService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

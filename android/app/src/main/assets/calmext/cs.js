@@ -9,7 +9,8 @@
   const OPS = new Set(['clipboard', 'resolveChannel', 'channelPlaylists', 'channelCourses', 'isShorts',
     'caps', 'channelInfo', 'channelTab', 'playlist', 'videoInfo', 'comments', 'latest',
     'localList', 'localStatus', 'localPlay', 'thumb', 'dlOptions', 'dlStart', 'dlStatus', 'dlCancel', 'dlDone', 'dlAck',
-    'mode', 'stateGet', 'stateSave']);
+    'mode', 'stateGet', 'stateSave',
+    'scResolve', 'scUser', 'scTab', 'scList', 'scTracks', 'scInfo', 'scNow', 'scWait']);
 
   window.addEventListener('message', async (e) => {
     if (e.source !== window || e.origin !== location.origin || !e.data || e.data.calm !== 'req') return;

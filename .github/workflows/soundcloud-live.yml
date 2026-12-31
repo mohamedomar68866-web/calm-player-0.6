@@ -1,0 +1,21 @@
+name: Check the SoundCloud reader
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/app/src/main/assets/calmext/**'
+      - 'test/soundcloud-live.mjs'
+      - '.github/workflows/soundcloud-live.yml'
+  workflow_dispatch:
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test/soundcloud-live.mjs
