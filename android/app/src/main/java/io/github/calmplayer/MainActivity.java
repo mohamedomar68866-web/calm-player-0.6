@@ -800,7 +800,7 @@ public class MainActivity extends Activity {
      */
     String engineConfig() {
         File f = new File(getFilesDir(), "engine.yaml");
-        try (OutputStream out = new FileOutputStream(f)) { out.write("prefs:\n  media.autoplay.block-webaudio: false\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        try (OutputStream out = new FileOutputStream(f)) { out.write("prefs:\n  media.autoplay.default: 0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
         catch (Exception e) { return ""; }
         return f.getPath();
     }
