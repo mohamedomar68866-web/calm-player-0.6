@@ -559,7 +559,7 @@ function onState(e){
   clearInterval(tick);brkAcc();
   /* end screen is up: the playlist may auto-advance behind it, keep the next video paused until the user chooses */
   if(hold&&(e.data===1||e.data===3)){try{player.pauseVideo()}catch(_){}return}
-  if(e.data===1)cur.bad=0;
+  if(e.data===1&&cur)cur.bad=0;
   if(e.data===1||e.data===5){markCur();skipShort();renderNotes();loadInfo();growQueue();checkShorts()}
   if(e.data===1){
     const d=player.getVideoData();if(d&&d.title)setTitle(d.title);$('#msg').textContent='';

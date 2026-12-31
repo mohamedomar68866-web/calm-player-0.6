@@ -281,7 +281,7 @@ T('SC: a preview leaves no ✓ and no place, and says why', scApp, async (p) => 
 T('SC: after moving to another track, back leaves the player', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); const n = await p.evaluate(() => history.length);
   await p.evaluate(() => goTo(nextIdx())); await playing(p, 's:11002'); eq(await p.evaluate(() => [document.querySelectorAll('#stage iframe').length, history.length]), [1, n]);
-  await p.evaluate(() => { window.oldW = __w; goTo(nextIdx()); }); await playing(p, 's:11003'); await p.evaluate(() => { oldW.fire('PLAY_PROGRESS', { currentPosition: 77000 }); oldW.fire('FINISH'); }); eq(await p.evaluate(() => [player.id, player.st, player.getCurrentTime() < 10]), ['s:11003', 1, true]);
+  await p.evaluate(() => { window.oldW = __w; goTo(nextIdx()); }); await playing(p, 's:11004'); await p.evaluate(() => { oldW.fire('PLAY_PROGRESS', { currentPosition: 77000 }); oldW.fire('FINISH'); }); eq(await p.evaluate(() => [player.id, player.st, player.getCurrentTime() < 10]), ['s:11004', 1, true]);
   await p.goBack(); await p.waitForTimeout(150); ok(await p.locator('#cv').isVisible(), 'not back on the account');
 });
 T('SC: a preview played alone keeps the player on screen when it ends, for its sign-in', scApp, async (p) => {
@@ -309,7 +309,7 @@ T('SC: a pause while it loads holds, and play starts it', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { goTo(2); player.pauseVideo(); }); await p.waitForTimeout(300); eq(await p.evaluate(() => [player.id, player.st, __w.on]), ['s:11002', 2, 0]); await p.evaluate(() => player.playVideo()); await playing(p, 's:11002');
 });
 T('SC: a track that never starts is not called playing, and starts when the network is back', scApp, async (p) => {
-  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { __w.realLoad = __w.load; __w.load = () => {}; goTo(2); player.stuck(player.n); }); await until(p, () => window.__now.state === 'pause'); await p.evaluate(() => { __w.load = __w.realLoad; dispatchEvent(new Event('online')); }); await playing(p, 's:11002');
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { goTo(2); __w.realPlay = __w.play; __w.play = () => {}; player.stuck(player.n); }); await until(p, () => window.__now.state === 'pause'); await p.evaluate(() => { dispatchEvent(new Event('online')); }); await playing(p, 's:11002');
 });
 T('SC: a closed track does not stop the list; a track gone from its list plays alone', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => __w.fire('ERROR')); await playing(p, 's:11002');
