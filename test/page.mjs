@@ -312,6 +312,21 @@ T('SC: a preview keeps the place and ✓ from before, and signing in goes back t
   await toSc(p); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => player.pv); await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 9000 }); save(false); }); eq(await p.evaluate(() => [hist['v:s:11007'].t, hist['v:s:11007'].done, player.back()]), [300, false, 300]);
   await p.goBack(); await p.waitForTimeout(80); await p.locator('#cgrid .item').nth(17).click(); await playing(p, 's:11017'); await until(p, () => player.pv); await p.evaluate(() => save(false)); eq(await p.evaluate(() => hist['v:s:11017'].done), true);
 });
+T("SC: SoundCloud's own download button is on; signing in for it doesn't stop the track, a preview starts over", scApp, async (p) => {
+  const say = (on) => p.evaluate((signed) => dispatchEvent(new MessageEvent('message', { origin: 'https://w.soundcloud.com', source: player.f.contentWindow, data: { calmSc: 'signed', signed } })), on);
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); eq(await p.evaluate(() => new URL(player.f.src).searchParams.get('download')), 'true');
+  await p.evaluate(() => { window.f1 = player.f; }); await say(true); await p.waitForTimeout(80); eq(await p.evaluate(() => [scSigned, player.f === f1, player.st]), [true, true, 1]);
+  await say(false); await p.goBack(); await p.waitForTimeout(80); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => player.pv); await p.evaluate(() => { window.f1 = player.f; }); await say(true); await p.waitForTimeout(80); ok(await p.evaluate(() => player.f !== f1), 'the preview was not opened again');
+});
+T('SC: after a download starts, the track goes on from its place', scApp, async (p) => {
+  const leave = () => p.evaluate(() => dispatchEvent(new MessageEvent('message', { origin: 'https://w.soundcloud.com', source: player.f.contentWindow, data: { calmSc: 'leaving' } })));
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => __w.fire('PLAY_PROGRESS', { currentPosition: 95000 }));
+  await leave(); await p.evaluate(() => { __w.on = 0; __w.fire('PAUSE', { currentPosition: 0 }); window.f1 = player.f; __press('again'); }); await until(p, () => player.f !== f1); await playing(p, 's:11001'); await until(p, () => __w.seeks.includes(95000));
+  await p.evaluate(() => player.pauseVideo()); await until(p, () => player.st === 2); await leave(); await p.evaluate(() => { window.f1 = player.f; __press('again'); }); await until(p, () => player.f !== f1); await p.waitForTimeout(150); ok(await p.evaluate(() => player.st !== 1 && !__w.on), 'started by itself');
+  await p.evaluate(() => player.playVideo()); await playing(p, 's:11001'); await p.evaluate(() => __w.fire('PLAY_PROGRESS', { currentPosition: 200000 })); await leave(); await p.evaluate(() => { __w.on = 0; __w.fire('PAUSE', { currentPosition: 0 }); }); eq(await p.evaluate(() => [player.st, Math.round(hist['v:s:11001'].t)]), [2, 200], 'the place was lost');
+  await p.evaluate(() => { player.pauseVideo(); window.f1 = player.f; }); await p.evaluate(() => { __press('again'); }); await until(p, () => player.f !== f1); await p.waitForTimeout(150); ok(await p.evaluate(() => player.st !== 1), 'a pause meanwhile was lost');
+  await leave(); await p.evaluate(() => { window.f1 = player.f; player.playVideo(); }); await until(p, () => player.f !== f1); await playing(p, 's:11001');
+});
 T('SC: a pause while it loads holds, and play starts it', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { goTo(2); player.pauseVideo(); }); await p.waitForTimeout(300); eq(await p.evaluate(() => [player.id, player.st, __w.on]), ['s:11002', 2, 0]); await p.evaluate(() => player.playVideo()); await playing(p, 's:11002');
 });

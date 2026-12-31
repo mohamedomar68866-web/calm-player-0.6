@@ -162,6 +162,12 @@ check "the player has a sign-in button" '[ -n "$BXY" ]'; adb shell input tap $BX
 check "the sign-in opens in its own window, on SoundCloud's page" 'wait_text secure.soundcloud.com'; sleep 10; shot 15-sc-signin; texts sc-signin
 tap_text 'إلغاء'; sleep 3; check "and closes" '! dump | grep -q secure.soundcloud.com'; shot 16-sc-back
 
+echo "--- 9: a track shared to the app plays on by itself, and SoundCloud's own download button"
+adb shell "am start -W -n $ACT -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://soundcloud.com/nasa/houston-we-have-a-podcast-chapea-2-back-on-earth" >/dev/null
+sleep 45; shot 17-sc-shared; log "media after 45 s without a tap: $(media)"; check "a shared track plays on without a tap" 'media | grep -qE "PLAYING|=3"'
+adb shell input tap 296 145; check "its download button asks for SoundCloud's sign-in first" 'wait_text secure.soundcloud.com'; sleep 4; shot 18-sc-download
+tap_text 'إلغاء'
+
 state > $OUT/page-state.json
 adb logcat -d > $OUT/logcat.txt
 echo "[app state]"; cat $OUT/page-state.json; echo

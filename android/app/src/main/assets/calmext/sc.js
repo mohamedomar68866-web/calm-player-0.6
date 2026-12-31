@@ -57,6 +57,9 @@
   setInterval(() => { tell(); mark(); }, 1000);
   document.addEventListener('DOMContentLoaded', () => tell(true));
 
+  // its download button sends this page to the file: the page stays, but its player has shut down by then
+  window.addEventListener('beforeunload', () => HOMES.forEach((o) => { try { window.parent.postMessage({ calmSc: 'leaving' }, o); } catch (e) {} }));
+
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !HOMES.includes(e.origin) || !e.data) return;
     if (e.data.calmSc === 'rate') {

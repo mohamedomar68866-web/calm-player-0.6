@@ -239,6 +239,7 @@ public class MainActivity extends Activity {
                             .build())
                     .aboutConfigEnabled(false)
                     .consoleOutput(getPackageName().endsWith(".debug")) // the test build shows the page's messages in the log
+                    .configFilePath(engineConfig())
                     .build();
             runtime = GeckoRuntime.create(getApplicationContext(), settings);
             // built-in helper: reads public channel pages from YouTube for Calm Player (no API key needed)
@@ -422,12 +423,20 @@ public class MainActivity extends Activity {
             type = type.split(";")[0].trim();
             String name = fileName(header(r, "Content-Disposition"));
             if (name == null) name = type.contains("json") ? "calm-player-backup.json" : "calm-player-file";
+            // SoundCloud's own download button
+            final boolean track = r.uri != null && r.uri.startsWith("https:"); // the backup comes from the page itself (blob:)
+            if (track && name.lastIndexOf('.') > 0) { // the kind by the name, so Android doesn't add an ending of its own
+                String known = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1).toLowerCase());
+                if (known != null) type = known;
+            }
             final String mime = type, file = name;
-            if (Build.VERSION.SDK_INT >= 29) { saveDownload(r.body, file, mime); return; }
+            if (track) scUi.postDelayed(() -> scCommand("again"), 800); // see «again» in the page
+            if (track) ui.post(() -> Toast.makeText(getApplicationContext(), "المقطع بينزّل…", Toast.LENGTH_SHORT).show());
+            if (Build.VERSION.SDK_INT >= 29) { saveDownload(r.body, file, mime, track); return; }
             // Android 8-9 need the storage permission to write into Download
             withMediaPermission(ok -> {
-                if (ok) saveDownload(r.body, file, mime);
-                else { closeQuietly(r.body); savedToast(false); }
+                if (ok) saveDownload(r.body, file, mime, track);
+                else { closeQuietly(r.body); savedToast(false, track); }
             });
         }
 
@@ -541,7 +550,7 @@ public class MainActivity extends Activity {
     }
 
     /** Writes a download (the backup file) into Download/Calm Player, then says so. */
-    void saveDownload(InputStream body, String name, String mime) {
+    void saveDownload(InputStream body, String name, String mime, boolean track) {
         new Thread(() -> {
             boolean ok = false;
             try {
@@ -577,13 +586,13 @@ public class MainActivity extends Activity {
             } finally {
                 closeQuietly(body);
             }
-            savedToast(ok);
+            savedToast(ok, track);
         }).start();
     }
 
-    void savedToast(boolean ok) {
+    void savedToast(boolean ok, boolean track) {
         ui.post(() -> Toast.makeText(getApplicationContext(),
-                ok ? "اتحفظت النسخة في Download/Calm Player" : "مقدرتش أحفظ النسخة", Toast.LENGTH_LONG).show());
+                track ? (ok ? "المقطع اتحفظ في Download/Calm Player" : "المقطع مانزلش. جرّب تاني.") : ok ? "اتحفظت النسخة في Download/Calm Player" : "مقدرتش أحفظ النسخة", Toast.LENGTH_LONG).show());
     }
 
     static void copy(InputStream in, OutputStream out) throws java.io.IOException {
@@ -784,6 +793,18 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    /**
+     * One engine setting that has no method of its own. SoundCloud's player keeps time with Web Audio, which the engine holds back
+     * until the first tap on the page, so a track opened from a shared link stopped after some 14 seconds. (Media itself may
+     * already start without a tap here, see Permissions.)
+     */
+    String engineConfig() {
+        File f = new File(getFilesDir(), "engine.yaml");
+        try (OutputStream out = new FileOutputStream(f)) { out.write("prefs:\n  media.autoplay.default: 0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        catch (Exception e) { return ""; }
+        return f.getPath();
+    }
+
     /** "v123" = video 123, "a45" = audio 45 in the phone's media library. */
     static Uri mediaUri(String id) {
         if (id == null || id.length() < 2) return null;
@@ -916,9 +937,14 @@ public class MainActivity extends Activity {
 
     static String fileName(String cd) {
         if (cd == null) return null;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?").matcher(cd);
-        if (!m.find()) return null;
-        String n = Uri.decode(m.group(1)).replaceAll("[\\\\/:*?\"<>|]", "_");
+        String found = null;
+        // the full name (any letters) first, then the plain one
+        for (String p : new String[]{"filename\\*\\s*=\\s*\"?utf-8'[^']*'([^\";]+)", "filename\\s*=\\s*\"([^\"]+)\"", "filename\\s*=\\s*([^\";]+)"}) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(p, java.util.regex.Pattern.CASE_INSENSITIVE).matcher(cd);
+            if (m.find()) { found = m.group(1).trim(); break; }
+        }
+        if (found == null) return null;
+        String n = Uri.decode(found).replaceAll("[\\\\/:*?\"<>|]", "_");
         return n.isEmpty() ? null : n;
     }
 
