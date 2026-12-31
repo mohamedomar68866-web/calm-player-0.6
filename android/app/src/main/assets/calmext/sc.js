@@ -48,7 +48,7 @@
   const mark = () => {
     if (signed() || !document.body || !way()) { if (btn) btn.remove(); return; }
     if (!btn) {
-      btn = document.createElement('button'); btn.type = 'button'; btn.id = 'calm-sign-in'; btn.textContent = 'سجّل دخول SoundCloud';
+      btn = document.createElement('button'); btn.type = 'button'; btn.id = 'calm-sign-in'; btn.dir = 'rtl'; btn.textContent = 'سجّل دخول SoundCloud';
       btn.style.cssText = 'all:initial;position:fixed;right:6px;bottom:6px;z-index:2147483647;height:36px;padding:0 14px;border-radius:18px;background:#0f5c4d;color:#fff;font:600 13px/36px system-ui,sans-serif;white-space:nowrap;cursor:pointer';
       btn.addEventListener('click', (e) => { e.stopPropagation(); const b = way(); if (e.isTrusted && b && !signed()) b.click(); });
     }
