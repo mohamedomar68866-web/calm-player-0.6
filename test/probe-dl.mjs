@@ -1,1 +1,0 @@
-for(const u of ['8-b3ca4ff4e814','9-9cb61d128942','0-610f51841c4b']){const s=await(await fetch(`https://widget.sndcdn.com/widget-${u}.js`)).text();for(const q of [...s.matchAll(/oauth_token|local::|isLoggedIn:|isLoggedIn\(\)\{|login:function|login\(\)\{/g)].slice(0,14))console.log('JS',u,s.slice(Math.max(0,q.index-200),q.index+420).replace(/\s+/g,' '))}
