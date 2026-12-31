@@ -2080,7 +2080,7 @@ class ScPlayer{
   open(id,at,go){
     const m=scOf(id),my=++this.n;this.id=id;this.t=at;this.at=at;this.d=(m.ms||0)/1000;this.pv=false;this.moved=false;this.ended=false;this.held=false;this.lost=false;this.up=false;this.st=3;scNote('');
     const url='https://api.soundcloud.com/tracks/'+num(id)+(m.sec?'?secret_token='+encodeURIComponent(m.sec):''),
-      op={auto_play:!!go,hide_related:true,show_comments:false,show_user:true,show_reposts:false,show_teaser:false,visual:false,buying:false,sharing:false,download:false,show_playcount:false,color:'#0f5c4d'};
+      op={auto_play:!!go,hide_related:true,show_comments:false,show_user:true,show_reposts:false,show_teaser:false,visual:false,buying:false,sharing:false,download:true,show_playcount:false,color:'#0f5c4d'};
     /* a frame of its own for each track: SoundCloud's «load» leaves a step in the history, and then «رجوع» went to the track before */
     if(this.f){const h=document.createElement('div');this.f.replaceWith(h);this.host=h}
     {
