@@ -424,7 +424,7 @@ public class MainActivity extends Activity {
             String name = fileName(header(r, "Content-Disposition"));
             if (name == null) name = type.contains("json") ? "calm-player-backup.json" : "calm-player-file";
             // SoundCloud's own download button
-            final boolean track = ScSignIn.host(r.uri).matches("(.+\\.)?(sndcdn\\.com|soundcloud\\.(com|cloud))");
+            final boolean track = r.uri != null && r.uri.startsWith("https:"); // the backup comes from the page itself (blob:)
             if (track && name.lastIndexOf('.') > 0) { // the kind by the name, so Android doesn't add an ending of its own
                 String known = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1).toLowerCase());
                 if (known != null) type = known;
@@ -937,9 +937,14 @@ public class MainActivity extends Activity {
 
     static String fileName(String cd) {
         if (cd == null) return null;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?").matcher(cd);
-        if (!m.find()) return null;
-        String n = Uri.decode(m.group(1)).replaceAll("[\\\\/:*?\"<>|]", "_");
+        String found = null;
+        // the full name (any letters) first, then the plain one
+        for (String p : new String[]{"filename\\*\\s*=\\s*\"?utf-8'[^']*'([^\";]+)", "filename\\s*=\\s*\"([^\"]+)\"", "filename\\s*=\\s*([^\";]+)"}) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(p, java.util.regex.Pattern.CASE_INSENSITIVE).matcher(cd);
+            if (m.find()) { found = m.group(1).trim(); break; }
+        }
+        if (found == null) return null;
+        String n = Uri.decode(found).replaceAll("[\\\\/:*?\"<>|]", "_");
         return n.isEmpty() ? null : n;
     }
 
