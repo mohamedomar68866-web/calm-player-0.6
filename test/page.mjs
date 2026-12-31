@@ -29,11 +29,11 @@ const inject = (opts) => {
     const h = {}, w = window.__w = { f, h, vol: 100, pos: 0, loads: [], seeks: [], policy: 'ALLOW', plays: 0,
       num: (u) => decodeURIComponent(u).match(/tracks\/(\d+)/)[1],
       bind(k, fn) { h[k] = fn; }, fire(k, e) { if (h[k]) h[k](Object.assign({ soundId: +w.id }, e)); },
-      load(u, o) { w.id = w.num(u); w.url = u; w.pos = 0; w.loads.push(w.id); setTimeout(() => { o.callback && o.callback(); if (o.auto_play) w.play(); }, 20); },
+      load(u, o) { w.id = w.num(u); w.url = u; w.pos = 0; w.on = 0; w.loads.push(w.id); setTimeout(() => { o.callback && o.callback(); if (o.auto_play) w.play(); }, 20); },
       play() { w.plays++; if (w.on) return; w.on = 1; setTimeout(() => { w.fire('PLAY', { currentPosition: w.pos }); w.fire('PLAY_PROGRESS', { currentPosition: w.pos }); }, 5); }, pause() { w.on = 0; w.fire('PAUSE', { currentPosition: w.pos }); },
       seekTo(ms) { w.seeks.push(ms); w.pos = ms; w.fire('SEEK', { currentPosition: ms }); if (w.on) w.fire('PLAY_PROGRESS', { currentPosition: ms }); }, setVolume(v) { w.vol = v; },
       end() { w.on = 0; w.fire('FINISH', { currentPosition: 6e5 }); },
-      getCurrentSound(cb) { setTimeout(() => cb({ id: +w.id, title: 'مقطع ' + w.id, policy: +w.id % 10 === 7 ? 'SNIP' : 'ALLOW', duration: 6e5, full_duration: 6e5, user: { id: 11, username: 'أحمد' }, permalink_url: 'https://soundcloud.com/ahmed/t' + w.id }), 5); } };
+      getCurrentSound(cb) { setTimeout(() => cb({ id: +w.id, title: 'مقطع رقم ' + +w.id % 1000, policy: +w.id % 10 === 7 ? 'SNIP' : 'ALLOW', duration: 6e5, full_duration: 6e5, user: { id: 11, username: 'أحمد' }, permalink_url: 'https://soundcloud.com/ahmed/t' + w.id }), 5); } };
     w.id = w.num(new URL(f.src).searchParams.get('url')); w.loads.push(w.id); w.url = f.src; setTimeout(() => { h.READY && h.READY({}); }, 20); return w;
   }, { Events: Object.fromEntries(['READY', 'PLAY', 'PAUSE', 'FINISH', 'SEEK', 'ERROR', 'PLAY_PROGRESS'].map((k) => [k, k])) }) };
   if (opts.store) for (const k in opts.store) if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(opts.store[k]));
@@ -265,7 +265,7 @@ T('SC: search inside one account and in all, by title, description and playlist'
   ok(!(await calls(p, 'channelTab')).length, 'YouTube was asked'); await p.locator('#glist .item', { hasText: 'لقاء' }).first().click(); await playing(p, 's:11061');
 });
 T('SC: plays on by itself, resumes, and keeps its place in history', scApp, async (p) => {
-  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await shot(p, 'sc-player'); eq(await p.evaluate(() => [document.querySelector('#stage').className, getComputedStyle(document.querySelector('.dl')).display !== 'none' && !document.querySelector('.dl').classList.contains('hide')]), ['snd', false]);
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await shot(p, 'sc-player'); eq(await p.evaluate(() => [document.querySelector('#stage').className, getComputedStyle(document.querySelector('.dl')).display !== 'none']), ['snd', false]);
   ok(!(await p.evaluate(() => cur.ids)).includes('s:11003'), 'a closed track in the queue'); await until(p, () => /استماع/.test(document.querySelector('#vmeta').textContent));
   await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 95000 }); save(false); }); let h = await p.evaluate(() => hist['v:s:11001']); eq([h.t, h.dur, h.chan, h.title], [95, 600, 's:11', 'مقطع رقم 1']);
   await p.evaluate(() => __w.fire('PLAY_PROGRESS', { currentPosition: 3000, soundId: 999 })); eq(await p.evaluate(() => player.getCurrentTime()), 95, 'an old track moved it');
