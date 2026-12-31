@@ -422,9 +422,14 @@ public class MainActivity extends Activity {
             type = type.split(";")[0].trim();
             String name = fileName(header(r, "Content-Disposition"));
             if (name == null) name = type.contains("json") ? "calm-player-backup.json" : "calm-player-file";
-            final String mime = type, file = name;
             // SoundCloud's own download button
             final boolean track = ScSignIn.host(r.uri).matches("(.+\\.)?(sndcdn\\.com|soundcloud\\.(com|cloud))");
+            if (track && name.lastIndexOf('.') > 0) { // the kind by the name, so Android doesn't add an ending of its own
+                String known = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1).toLowerCase());
+                if (known != null) type = known;
+            }
+            final String mime = type, file = name;
+            if (track) scUi.postDelayed(() -> scCommand("again"), 800); // see «again» in the page
             if (track) ui.post(() -> Toast.makeText(getApplicationContext(), "المقطع بينزّل…", Toast.LENGTH_SHORT).show());
             if (Build.VERSION.SDK_INT >= 29) { saveDownload(r.body, file, mime, track); return; }
             // Android 8-9 need the storage permission to write into Download

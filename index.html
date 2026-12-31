@@ -2145,6 +2145,7 @@ function scNote(html){const n=$('#scnote');n.innerHTML=html;n.classList.toggle('
 function scPreview(){scNote(scSigned?'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو اشتراكك شغّال، SoundCloud ممكن يكون خرّجك (بيعمل كده كل فترة): <button type="button" class="link" data-n="out">سجّل دخول تاني</button>':'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو عندك اشتراك، دوس «سجّل دخول SoundCloud» اللي جوه المشغل فوق.')}
 $('#scnote').addEventListener('click',e=>{const p=player;if(e.target.dataset.n!=='out'||!p||!p.f)return;p.f.contentWindow.postMessage({calmSc:'out'},SCW);setTimeout(()=>{if(player===p&&!p.dead)p.restart()},500)});
 addEventListener('online',()=>{const p=player;if(p instanceof ScPlayer&&!p.dead&&(p.lost||p.go&&p.st===3&&!p.up)){$('#msg').textContent='';p.open(p.id,p.getCurrentTime(),true)}});
+addEventListener('message',e=>{const p=player;if(e.origin===SCW&&e.data&&e.data.calmSc==='leaving'&&p instanceof ScPlayer&&p.f&&e.source===p.f.contentWindow)p.left={n:p.n,at:p.back(),on:p.st===1}});
 addEventListener('message',e=>{
   if(e.origin!==SCW||!e.data||e.data.calmSc!=='signed'||!(player instanceof ScPlayer)||!player.f||e.source!==player.f.contentWindow)return;
   const now=!!e.data.signed,was=scSigned;scSigned=now;svSigned(now);
@@ -2175,6 +2176,7 @@ async function scListen(){
     if(!c||!(player instanceof ScPlayer))continue;
     if(c==='play'){if(hold){const h=hold;unhold();if(cur.list)goTo(h.nx>=0?h.nx:h.i);else player.playVideo()}else player.playVideo()}
     else if(c==='pause')player.pauseVideo();
+    else if(c==='again'){const p=player,l=p.left;if(l&&l.n===p.n)p.open(p.id,l.at,l.on)} // SoundCloud's download button shut its player down: the same place again
     else if(c==='next'){const n=nextIdx();if(n>=0){unhold();goTo(n)}}
     else if(c==='prev'){const n=prevIdx();if(n>=0&&player.getCurrentTime()<5){unhold();goTo(n)}else{unhold();player.seekTo(0)}}
     else if(c.startsWith('seek:'))player.seekTo(+c.slice(5)/1000);
