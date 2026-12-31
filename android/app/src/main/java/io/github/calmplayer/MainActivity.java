@@ -423,12 +423,14 @@ public class MainActivity extends Activity {
             String name = fileName(header(r, "Content-Disposition"));
             if (name == null) name = type.contains("json") ? "calm-player-backup.json" : "calm-player-file";
             final String mime = type, file = name;
-            if (type.startsWith("audio/")) ui.post(() -> Toast.makeText(getApplicationContext(), "المقطع بينزّل…", Toast.LENGTH_SHORT).show()); // SoundCloud's own download button
-            if (Build.VERSION.SDK_INT >= 29) { saveDownload(r.body, file, mime); return; }
+            // SoundCloud's own download button
+            final boolean track = ScSignIn.host(r.uri).matches("(.+\\.)?(sndcdn\\.com|soundcloud\\.(com|cloud))");
+            if (track) ui.post(() -> Toast.makeText(getApplicationContext(), "المقطع بينزّل…", Toast.LENGTH_SHORT).show());
+            if (Build.VERSION.SDK_INT >= 29) { saveDownload(r.body, file, mime, track); return; }
             // Android 8-9 need the storage permission to write into Download
             withMediaPermission(ok -> {
-                if (ok) saveDownload(r.body, file, mime);
-                else { closeQuietly(r.body); savedToast(false); }
+                if (ok) saveDownload(r.body, file, mime, track);
+                else { closeQuietly(r.body); savedToast(false, track); }
             });
         }
 
@@ -542,7 +544,7 @@ public class MainActivity extends Activity {
     }
 
     /** Writes a download (the backup file) into Download/Calm Player, then says so. */
-    void saveDownload(InputStream body, String name, String mime) {
+    void saveDownload(InputStream body, String name, String mime, boolean track) {
         new Thread(() -> {
             boolean ok = false;
             try {
@@ -578,11 +580,9 @@ public class MainActivity extends Activity {
             } finally {
                 closeQuietly(body);
             }
-            savedToast(ok, mime.startsWith("audio/"));
+            savedToast(ok, track);
         }).start();
     }
-
-    void savedToast(boolean ok) { savedToast(ok, false); }
 
     void savedToast(boolean ok, boolean track) {
         ui.post(() -> Toast.makeText(getApplicationContext(),
