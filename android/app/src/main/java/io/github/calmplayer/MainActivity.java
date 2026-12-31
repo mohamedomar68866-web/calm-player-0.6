@@ -423,6 +423,7 @@ public class MainActivity extends Activity {
             String name = fileName(header(r, "Content-Disposition"));
             if (name == null) name = type.contains("json") ? "calm-player-backup.json" : "calm-player-file";
             final String mime = type, file = name;
+            if (type.startsWith("audio/")) ui.post(() -> Toast.makeText(getApplicationContext(), "المقطع بينزّل…", Toast.LENGTH_SHORT).show()); // SoundCloud's own download button
             if (Build.VERSION.SDK_INT >= 29) { saveDownload(r.body, file, mime); return; }
             // Android 8-9 need the storage permission to write into Download
             withMediaPermission(ok -> {
@@ -577,13 +578,15 @@ public class MainActivity extends Activity {
             } finally {
                 closeQuietly(body);
             }
-            savedToast(ok);
+            savedToast(ok, mime.startsWith("audio/"));
         }).start();
     }
 
-    void savedToast(boolean ok) {
+    void savedToast(boolean ok) { savedToast(ok, false); }
+
+    void savedToast(boolean ok, boolean track) {
         ui.post(() -> Toast.makeText(getApplicationContext(),
-                ok ? "اتحفظت النسخة في Download/Calm Player" : "مقدرتش أحفظ النسخة", Toast.LENGTH_LONG).show());
+                track ? (ok ? "المقطع اتحفظ في Download/Calm Player" : "المقطع مانزلش. جرّب تاني.") : ok ? "اتحفظت النسخة في Download/Calm Player" : "مقدرتش أحفظ النسخة", Toast.LENGTH_LONG).show());
     }
 
     static void copy(InputStream in, OutputStream out) throws java.io.IOException {

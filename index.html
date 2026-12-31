@@ -1051,7 +1051,7 @@ $('#edit').addEventListener('click',e=>{
 });
 
 const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='2.1.0';
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='2.1.1';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
@@ -2149,7 +2149,7 @@ addEventListener('message',e=>{
   if(e.origin!==SCW||!e.data||e.data.calmSc!=='signed'||!(player instanceof ScPlayer)||!player.f||e.source!==player.f.contentWindow)return;
   const now=!!e.data.signed,was=scSigned;scSigned=now;svSigned(now);
   if(now===was)return;
-  if(now&&player.w){toast('سجّلت دخول SoundCloud.');player.open(player.id,player.back(),true)} // the same track again, now as his account hears it
+  if(now&&player.w){toast('سجّلت دخول SoundCloud.');if(player.pv)player.open(player.id,player.back(),true)} // a preview again, now as his account hears it (any other goes on: its download may be what he signed in for)
   else if(!now&&player.pv)scPreview();
 });
 function svSigned(on){try{on?localStorage.setItem('calm-sc-in','1'):localStorage.removeItem('calm-sc-in')}catch(e){}}

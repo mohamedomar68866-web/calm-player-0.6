@@ -1,2 +1,11 @@
-setInterval(() => { try { const a = [...document.querySelectorAll('button,a')].map((b) => { const r = b.getBoundingClientRect(), c = getComputedStyle(b); return [b.tagName, b.className, b.title || b.textContent.trim().slice(0, 30), b.target, (b.href || '').replace(/=[^&]*/g, '=').slice(0, 80), [r.x, r.y, r.width, r.height].map(Math.round).join(), c.display + '/' + c.visibility].join('|'); }); window.wrappedJSObject.console.log('CALMSC DOM ' + innerWidth + 'x' + innerHeight + ' ' + a.filter((x) => /ownload/.test(x)).join(' ## ') + ' ### ' + a.length); } catch (e) {} }, 6000);
-document.addEventListener('click', (e) => window.wrappedJSObject.console.log('CALMSC CLICK ' + e.target.tagName + ' ' + e.target.className + ' ' + e.isTrusted), true);
+(() => { const W = window.wrappedJSObject, log = (x) => W.console.log('CALMSC ' + x);
+document.addEventListener('click', (e) => log('CLICK ' + e.target.tagName + ' ' + e.target.className + ' ' + e.isTrusted), true);
+if (!/2453403378/.test(location.href)) return;
+log('TRIAL pretend sign-in');
+localStorage.setItem('WIDGET::local::auth', JSON.stringify({ oauth_token: '1-111111-111-xxxxxxxxxxxxxx' }));
+const o = W.XMLHttpRequest.prototype.open;
+const blob = (x) => W.URL.createObjectURL(new W.Blob(cloneInto([JSON.stringify(x)], W), cloneInto({ type: 'application/json' }, W)));
+exportFunction(function (m, u) { u = String(u); const p = u.split('?')[0]; if (/\/download$|\/me$|oauth|auth/.test(p)) log('XHR ' + m + ' ' + p);
+  if (/\/tracks\/\d+\/download$/.test(p)) u = blob({ redirectUri: 'https://w.soundcloud.com/favicon.ico?calmtrial' }); else if (/\/me$/.test(p)) u = blob({ id: 1, kind: 'user', username: 't', permalink: 't', permalink_url: 'https://soundcloud.com/t', avatar_url: '' });
+  return o.call(this, m, u, true); }, W.XMLHttpRequest.prototype, { defineAs: 'open' });
+})();

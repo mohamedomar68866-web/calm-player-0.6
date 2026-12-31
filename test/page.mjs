@@ -312,6 +312,12 @@ T('SC: a preview keeps the place and ✓ from before, and signing in goes back t
   await toSc(p); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => player.pv); await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 9000 }); save(false); }); eq(await p.evaluate(() => [hist['v:s:11007'].t, hist['v:s:11007'].done, player.back()]), [300, false, 300]);
   await p.goBack(); await p.waitForTimeout(80); await p.locator('#cgrid .item').nth(17).click(); await playing(p, 's:11017'); await until(p, () => player.pv); await p.evaluate(() => save(false)); eq(await p.evaluate(() => hist['v:s:11017'].done), true);
 });
+T("SC: SoundCloud's own download button is on; signing in for it doesn't stop the track, a preview starts over", scApp, async (p) => {
+  const say = (on) => p.evaluate((signed) => dispatchEvent(new MessageEvent('message', { origin: 'https://w.soundcloud.com', source: player.f.contentWindow, data: { calmSc: 'signed', signed } })), on);
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); eq(await p.evaluate(() => new URL(player.f.src).searchParams.get('download')), 'true');
+  await p.evaluate(() => { window.f1 = player.f; }); await say(true); await p.waitForTimeout(80); eq(await p.evaluate(() => [scSigned, player.f === f1, player.st]), [true, true, 1]);
+  await say(false); await p.goBack(); await p.waitForTimeout(80); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => player.pv); await p.evaluate(() => { window.f1 = player.f; }); await say(true); await p.waitForTimeout(80); ok(await p.evaluate(() => player.f !== f1), 'the preview was not opened again');
+});
 T('SC: a pause while it loads holds, and play starts it', scApp, async (p) => {
   await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { goTo(2); player.pauseVideo(); }); await p.waitForTimeout(300); eq(await p.evaluate(() => [player.id, player.st, __w.on]), ['s:11002', 2, 0]); await p.evaluate(() => player.playVideo()); await playing(p, 's:11002');
 });

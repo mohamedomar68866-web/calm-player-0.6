@@ -45,6 +45,7 @@ jobs:
           open('/tmp/quick.sh','w').write(s[:a]+s[w:s.index(chr(10),w)+1]+open('test/probe-dl.sh').read())
           PY
           cat test/probe-dl-sc.js >> android/app/src/main/assets/calmext/sc.js
+          cat test/probe-dl-bg.js >> android/app/src/main/assets/calmext/bg.js
           bash -n /tmp/quick.sh; node --check android/app/src/main/assets/calmext/sc.js
 
       - name: Build the test version (one APK that also runs on the emulator)
