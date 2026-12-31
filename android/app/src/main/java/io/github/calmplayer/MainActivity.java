@@ -350,6 +350,9 @@ public class MainActivity extends Activity {
         @Override
         public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
             if (allowed(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+            // the engine asks here first about a new window, then in onNewSession: SoundCloud's sign-in goes on to its own window
+            if (r.target == TARGET_WINDOW_NEW && ScSignIn.starts(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+            android.util.Log.i("CalmNav", "not here: " + ScSignIn.host(r.uri));
             Uri x = Uri.parse(r.uri);
             String h = x.getHost() == null ? "" : x.getHost().toLowerCase();
             if (isYouTube(h) || h.endsWith(".youtube.com") || h.equals("youtu.be")) {
@@ -376,8 +379,8 @@ public class MainActivity extends Activity {
         @Override
         public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
             // the sign-in of SoundCloud's own player: a window of its own, which can go nowhere else and closes when done
-            android.util.Log.i("CalmNav", "new window " + ScSignIn.host(uri) + (uri == null ? "" : " " + Uri.parse(uri).getPath()));
-            if (ScSignIn.starts(uri) || ScService.self != null && ScSignIn.blank(uri)) return GeckoResult.fromValue(signIn.open());
+            if (uri == null) return null;
+            if (ScSignIn.starts(uri)) return GeckoResult.fromValue(signIn.open());
             if (allowed(uri)) {
                 ui.post(() -> s.loadUri(uri)); // open sign-in in the same screen
             } else {

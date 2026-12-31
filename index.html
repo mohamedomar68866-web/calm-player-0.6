@@ -559,7 +559,8 @@ function onState(e){
   clearInterval(tick);brkAcc();
   /* end screen is up: the playlist may auto-advance behind it, keep the next video paused until the user chooses */
   if(hold&&(e.data===1||e.data===3)){try{player.pauseVideo()}catch(_){}return}
-  if(e.data===1&&cur)cur.bad=0;
+  if(!cur||!player)return; // a late word from a player that was just left
+  if(e.data===1)cur.bad=0;
   if(e.data===1||e.data===5){markCur();skipShort();renderNotes();loadInfo();growQueue();checkShorts()}
   if(e.data===1){
     const d=player.getVideoData();if(d&&d.title)setTitle(d.title);$('#msg').textContent='';
@@ -574,7 +575,7 @@ function onState(e){
     if(cur.loop){try{if(cur.list)goTo(i);else{player.seekTo(0,true);player.playVideo()}}catch(_){}return}
     for(let j=i+1;j<l.length;j++)if(!skipIt(l[j])){nx=j;break}
     if(cur.sc&&nx>=0&&set.auto!==false){goTo(nx);return} // sound goes straight on
-    if(cur.sc&&player.pv)return; // the player stays, with its sign-in
+    if(cur.sc&&player.pv&&nx<0)return; // the player stays, with its sign-in
     endScreen(i,nx,l);
   }
 }
@@ -2077,7 +2078,7 @@ class ScPlayer{
   loadVideoById(a){this.l=[];this.i=-1;this.open(a.videoId,a.startSeconds||0,true)}
   playVideoAt(i){if(i<0||i>=this.l.length)return;this.i=i;this.open(this.l[i],0,true)}
   open(id,at,go){
-    const m=scOf(id),my=++this.n;this.id=id;this.t=at;this.at=at;this.d=(m.ms||0)/1000;this.pv=false;this.moved=false;this.ended=false;this.held=false;this.lost=false;this.st=3;scNote('');
+    const m=scOf(id),my=++this.n;this.id=id;this.t=at;this.at=at;this.d=(m.ms||0)/1000;this.pv=false;this.moved=false;this.ended=false;this.held=false;this.lost=false;this.up=false;this.st=3;scNote('');
     const url='https://api.soundcloud.com/tracks/'+num(id)+(m.sec?'?secret_token='+encodeURIComponent(m.sec):''),
       op={auto_play:!!go,hide_related:true,show_comments:false,show_user:true,show_reposts:false,show_teaser:false,visual:false,buying:false,sharing:false,download:false,show_playcount:false,color:'#0f5c4d'};
     /* a frame of its own for each track: SoundCloud's «load» leaves a step in the history, and then «رجوع» went to the track before */
@@ -2096,7 +2097,7 @@ class ScPlayer{
   }
   /* what the player still says about the track before this one */
   old(e){return e.soundId!=null&&String(e.soundId)!==num(this.id)}
-  ready(){if(this.m)this.w.setVolume(0);this.sendRate();this.f.contentWindow.postMessage({calmSc:'state'},SCW);this.check();if(this.held)setTimeout(()=>{this.held=false},2500);else if(this.go)this.w.play()}
+  ready(){this.up=true;if(this.m)this.w.setVolume(0);this.sendRate();this.f.contentWindow.postMessage({calmSc:'state'},SCW);this.check();if(this.held)setTimeout(()=>{this.held=false},2500);else if(this.go)this.w.play()}
   check(){
     const my=this.n;this.w.getCurrentSound(s=>{
       if(my!==this.n||this.dead||!s||String(s.id)!==num(this.id))return;
@@ -2132,7 +2133,7 @@ class ScPlayer{
   getPlaylist(){return this.l.length?this.l:null}getPlaylistIndex(){return this.i}
   getVideoData(){return {video_id:this.id,title:titles[this.id]||seenT.get(this.id)||(hist['v:'+this.id]||{}).title||''}}
   getCurrentTime(){return this.at>0?this.at:this.t}getDuration(){return this.d}getPlayerState(){return this.st}
-  playVideo(){this.held=false;this.go=true;if(this.st===0){this.ended=false;this.w.seekTo(0)}this.w&&this.w.play()}pauseVideo(){if(this.st===3&&this.go){this.go=false;this.held=true;clearTimeout(this.wd);this.st=2;scTell()}this.w&&this.w.pause()}stopVideo(){this.pauseVideo()}
+  playVideo(){if(this.lost){this.open(this.id,this.getCurrentTime(),true);return}this.held=false;this.go=true;if(this.st===0){this.ended=false;this.w.seekTo(0)}this.w&&this.w.play()}pauseVideo(){if(this.st===3&&this.go){this.go=false;this.held=true;clearTimeout(this.wd);this.st=2;scTell()}this.w&&this.w.pause()}stopVideo(){this.pauseVideo()}
   seekTo(s){if(this.pv)s=Math.min(s,29);this.at=0;this.t=s;this.ended=false;this.w&&this.w.seekTo(s*1000);scTell()}
   setPlaybackRate(r){this.rate=r;this.sendRate();scTell()}getPlaybackRate(){return this.rate}
   sendRate(){try{this.f.contentWindow.postMessage({calmSc:'rate',rate:this.rate},SCW)}catch(e){}}
@@ -2143,7 +2144,7 @@ class ScPlayer{
 function scNote(html){const n=$('#scnote');n.innerHTML=html;n.classList.toggle('hide',!html)}
 function scPreview(){scNote(scSigned?'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو اشتراكك شغّال، SoundCloud ممكن يكون خرّجك (بيعمل كده كل فترة): <button type="button" class="link" data-n="out">سجّل دخول تاني</button>':'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+‎. لو عندك اشتراك، دوس «سجّل دخول SoundCloud» اللي جوه المشغل فوق.')}
 $('#scnote').addEventListener('click',e=>{const p=player;if(e.target.dataset.n!=='out'||!p||!p.f)return;p.f.contentWindow.postMessage({calmSc:'out'},SCW);setTimeout(()=>{if(player===p&&!p.dead)p.restart()},500)});
-addEventListener('online',()=>{const p=player;if(p instanceof ScPlayer&&p.lost&&!p.dead){$('#msg').textContent='';p.open(p.id,p.getCurrentTime(),true)}});
+addEventListener('online',()=>{const p=player;if(p instanceof ScPlayer&&!p.dead&&(p.lost||p.go&&p.st===3&&!p.up)){$('#msg').textContent='';p.open(p.id,p.getCurrentTime(),true)}});
 addEventListener('message',e=>{
   if(e.origin!==SCW||!e.data||e.data.calmSc!=='signed'||!(player instanceof ScPlayer)||!player.f||e.source!==player.f.contentWindow)return;
   const now=!!e.data.signed,was=scSigned;scSigned=now;svSigned(now);

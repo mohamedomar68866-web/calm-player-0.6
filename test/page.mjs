@@ -284,6 +284,13 @@ T('SC: after moving to another track, back leaves the player', scApp, async (p) 
   await p.evaluate(() => { window.oldW = __w; goTo(nextIdx()); }); await playing(p, 's:11004'); await p.evaluate(() => { oldW.fire('PLAY_PROGRESS', { currentPosition: 77000 }); oldW.fire('FINISH'); }); eq(await p.evaluate(() => [player.id, player.st, player.getCurrentTime() < 10]), ['s:11004', 1, true]);
   await p.goBack(); await p.waitForTimeout(150); ok(await p.locator('#cv').isVisible(), 'not back on the account');
 });
+T('SC: a preview in a list with autoplay off ends with the usual screen; a late word after leaving does no harm', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => player.pv); await p.evaluate(() => { set.auto = false; __w.end(); }); ok(await p.locator('#cover').isVisible(), 'no end screen'); await until(p, () => window.__now.state === 'pause');
+  await p.goBack(); await p.waitForTimeout(150); await p.evaluate(() => { onState({ data: 1 }); onState({ data: 0 }); });
+});
+T('SC: the network back before the player gave up opens the track again', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await p.evaluate(() => { goTo(2); __w.h.READY = null; window.deadW = __w; }); await p.waitForTimeout(200); eq(await p.evaluate(() => player.st), 3); await p.evaluate(() => dispatchEvent(new Event('online'))); await playing(p, 's:11002'); ok(await p.evaluate(() => __w !== deadW), 'same dead frame');
+});
 T('SC: a preview played alone keeps the player on screen when it ends, for its sign-in', scApp, async (p) => {
   await toSc(p); await p.evaluate(() => { play({ v: 's:11007', chan: 's:11' }); }); await playing(p, 's:11007'); await until(p, () => player.pv);
   await p.evaluate(() => __w.end()); await p.waitForTimeout(100); ok(await p.locator('#stage').isVisible(), 'the player went away'); ok(!await p.locator('#cover').isVisible(), 'end screen over a preview'); eq(await p.evaluate(() => player.st), 0);

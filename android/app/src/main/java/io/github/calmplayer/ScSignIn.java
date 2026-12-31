@@ -75,9 +75,6 @@ class ScSignIn {
         return h.equals("secure.soundcloud.com") && p != null && (p.startsWith("/authorize") || p.startsWith("/connect") || p.startsWith("/web-auth"));
     }
 
-    /** A window opened empty, to be sent to the sign-in a moment later. */
-    static boolean blank(String u) { return u == null || u.isEmpty() || u.equals("about:blank"); }
-
     static boolean allowed(String u) {
         if (u == null) return false;
         if (u.equals("about:blank")) return true;
@@ -124,7 +121,6 @@ class ScSignIn {
         s.setPromptDelegate(a.new Prompts());
         s.setPermissionDelegate(a.new Permissions());
         a.ui.post(() -> { windows.push(s); draw(); });
-        a.ui.postDelayed(() -> { if (s == windows.peek() && where.getText().length() == 0) closeOne(s); }, 20000); // nothing came
         return s;
     }
 
