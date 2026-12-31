@@ -139,12 +139,13 @@ tap_text NASA; check "its tracks with their plays" 'wait_text استماع'; sle
 T2=$(dump | grep -o 'text="[^"]*استماع[^"]*"' | head -1 | cut -d'"' -f2); log "opening: $T2"; tap_text "$T2"
 sleep 25; shot 12-sc-playing; texts sc-playing
 H1=$(heard); log "heard: $H1 s"; check "a track plays" '[ "$H1" -gt 3 ]'
+tap_text 'التالي'; sleep 45; H0=$(heard); log "the next track, on screen: $H0 s"; shot 12b-sc-next; check "the next button plays on" '[ "$H0" -gt 3 ] && [ "$H0" != "$H1" ]'; H1=$H0
 log "media: $(media)"; check "the phone knows it is playing" 'media | grep -qE "PLAYING|=3"'
 adb shell input keyevent HOME; sleep 5; adb shell input keyevent 26; sleep 45
 H2=$(heard); log "heard with the screen off: $H2 s"; check "it goes on with the screen off" '[ "$H2" -gt $((H1+20)) ]'
 adb shell cmd media_session dispatch pause; sleep 6; log "media: $(media)"; check "the lock screen's pause works" 'media | grep -qE "PAUSED|=2"'
 adb shell cmd media_session dispatch play; sleep 8; check "and its play" 'media | grep -qE "PLAYING|=3"'
-adb shell cmd media_session dispatch next; sleep 20; H3=$(heard); log "after next: $H3 s, $(media)"; check "and its next track" '[ "$H3" -lt "$H2" ] && [ "$H3" -gt 0 ]'
+adb shell cmd media_session dispatch next; sleep 45; H3=$(heard); log "after next: $H3 s, $(media)"; check "and its next track" '[ "$H3" -lt "$H2" ] && [ "$H3" -gt 3 ]'
 adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 2
 adb shell cmd statusbar expand-notifications; sleep 3; shot 13-sc-notification; adb shell cmd statusbar collapse; sleep 1
 adb shell am start -W -n $ACT >/dev/null; sleep 4; tap_text 'رجوع'; sleep 6; log "media after back: $(media)"; check "back stops it" '! media | grep -qE "PLAYING|=3"'
@@ -159,6 +160,6 @@ state > $OUT/page-state.json
 adb logcat -d > $OUT/logcat.txt
 echo "[app state]"; cat $OUT/page-state.json; echo
 echo "[log lines from the app and its pages]"
-grep -iE 'calm|GeckoConsole|console\.|JavaScript|uncaught' $OUT/logcat.txt | grep -viE 'gralloc|EGL' | tail -60
+grep -iE 'calm|GeckoConsole|console\.|JavaScript|uncaught' $OUT/logcat.txt | grep -viE 'gralloc|EGL|AccessibilityNode|Avrcp|InterruptionState|MediaTimeout|NotifEntry' | tail -120 | cut -c1-400
 log "failures: $FAILS"
 exit $FAILS

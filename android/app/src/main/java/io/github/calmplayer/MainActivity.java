@@ -238,6 +238,7 @@ public class MainActivity extends Activity {
                             .antiTracking(ContentBlocking.AntiTracking.NONE)
                             .build())
                     .aboutConfigEnabled(false)
+                    .consoleOutput(getPackageName().endsWith(".debug")) // the test build shows the page's messages in the log
                     .build();
             runtime = GeckoRuntime.create(getApplicationContext(), settings);
             // built-in helper: reads public channel pages from YouTube for Calm Player (no API key needed)

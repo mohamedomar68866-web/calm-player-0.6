@@ -1,12 +1,13 @@
-name: Upgrade from the version he has
+name: SoundCloud only
 
 on:
   push:
     branches: [wip-soundcloud]
     paths:
       - 'android/**'
-      - '.github/workflows/upgrade.yml'
+      - '.github/workflows/sc-quick.yml'
       - 'index.html'
+  workflow_dispatch:
 
 jobs:
   emulator:
@@ -14,8 +15,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -27,15 +26,15 @@ jobs:
           gradle-version: '8.13'
 
       - name: Test this commit's page, not the one on the site
-        run: bash android/test/use-this-page.sh
+        run: |
+          bash android/test/use-this-page.sh
+          sed -i "s/w\.bind(E\[k\],e=>{/w.bind(E[k],e=>{if(k!=='PLAY_PROGRESS'||Math.random()<.05)console.log('CALMSC',k,JSON.stringify(e||null),this.id,this.st);/" android/app/src/main/assets/calmext/test-index.html
+          grep -c CALMSC android/app/src/main/assets/calmext/test-index.html
+          python3 -c "
+          s=open('android/test/emulator-test.sh').read(); a=s.index('# what the app already holds'); b=s.index('--- 7: SoundCloud')-6; w=s.index('wait_text(){'); print(s[:a]+s[w:s.index(chr(10),w)+1]+s[b:])" > /tmp/quick.sh; bash -n /tmp/quick.sh
 
       - name: Build the test version (one APK that also runs on the emulator)
-        run: |
-          git worktree add ../old 39cca34
-          cp android/test/use-this-page.sh index.html ../old/ ; (cd ../old && mkdir -p android/test && bash use-this-page.sh)
-          gradle -p ../old/android assembleDebug -PallAbis --no-daemon
-          cp ../old/android/app/build/outputs/apk/debug/app-debug.apk old.apk
-          gradle -p android assembleDebug -PallAbis --no-daemon
+        run: gradle -p android assembleDebug -PallAbis --no-daemon
 
       - name: Allow the emulator to use KVM
         run: |
@@ -51,7 +50,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash android/test/upgrade-test.sh
+          script: bash /tmp/quick.sh
 
       - name: Small screenshots in the log
         if: always()
