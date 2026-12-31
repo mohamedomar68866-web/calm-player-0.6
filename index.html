@@ -199,6 +199,9 @@ form{margin-top:min(8vh,48px)}
 .cm .rep{border-inline-start:2px solid var(--line);padding-inline-start:10px;margin-top:6px}
 .cm .rep .cm:last-child{border:0}
 #vside{max-width:720px;margin:0 auto;padding:0 18px 40px}
+.th.sq{aspect-ratio:1;flex-basis:72px}.th.sq.sm{flex-basis:60px}#cont .th.sq{width:auto;aspect-ratio:16/9}#cont .th.sq img{object-fit:contain}
+#stage.snd{aspect-ratio:auto;height:166px;background:none}
+#scnote{padding:8px 18px;margin:0;font-size:15px}
 .chip[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:600}
 @media (max-width:440px){.stabs button{font-size:15px}#cgrid .th{flex-basis:128px}#vside .th.sm{flex-basis:96px}}
 @media (min-width:760px){
@@ -217,7 +220,7 @@ form{margin-top:min(8vh,48px)}
 <body>
 <section id="home"><main>
   <div id="modebar" class="hide" role="status"><span id="modetxt"></span><button class="ghost" id="modebtn" type="button"></button></div>
-  <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button><button role="tab" data-t="chan" aria-selected="false">قنوات محفوظة</button><button role="tab" data-t="off" aria-selected="false">ملفاتي</button><button role="tab" data-t="notes" aria-selected="false">ملاحظاتي</button></nav>
+  <nav class="tabs" role="tablist"><button role="tab" data-t="main" aria-selected="true">إضافة رابط</button><button role="tab" data-t="hist" aria-selected="false">سجل المشاهدة</button><button role="tab" data-t="saved" aria-selected="false">قوائم محفوظة</button><button role="tab" data-t="chan" aria-selected="false">قنوات محفوظة</button><button role="tab" data-t="sc" class="hide" aria-selected="false">SoundCloud</button><button role="tab" data-t="off" aria-selected="false">ملفاتي</button><button role="tab" data-t="notes" aria-selected="false">ملاحظاتي</button></nav>
   <div id="tab-main">
   <div id="intro" class="hide">
     <h1>يوتيوب من غير تشتيت</h1>
@@ -235,6 +238,10 @@ form{margin-top:min(8vh,48px)}
   <details id="acct"><summary>حساب يوتيوب (لفيديوهات الأعضاء)</summary>
     <p class="mut">سجّل دخول مرة واحدة بالحساب المشترك في العضوية، وارجع هنا. المشغل جوه التطبيق هيستخدم نفس الحساب. لو فتحت التطبيق متثبت على الموبايل، سجّل من كروم على نفس الموبايل.</p>
     <div class="row"><a class="go" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2F">سجّل دخول يوتيوب</a></div>
+  </details>
+  <details id="scacct" class="hide"><summary>حساب SoundCloud (لاشتراك Go+)</summary>
+    <p class="mut">المقاطع العادية بتشتغل كاملة من غير حساب. لو عندك اشتراك Go+: شغّل أي مقطع ودوس «سجّل دخول SoundCloud» جوه المشغل، واكتب بياناتك في صفحة SoundCloud نفسها. بعدها مقاطع Go+ تشتغل كاملة.</p>
+    <p class="mut">SoundCloud ساعات بيخرّجك من مشغّله بعد حوالي ساعة. لو مقطع Go+ رجع 30 ثانية بس، دوس نفس الزرار تاني.</p>
   </details>
   <details id="about"><summary>البيانات والخصوصية</summary>
     <div class="row"><button class="ghost" id="exp" type="button">نسخة احتياطية</button><input id="impf" type="file" accept="application/json,.json" class="vh"><label class="ghost" for="impf">استرجاع نسخة</label><button class="ghost" id="wipe" type="button">امسح كل البيانات</button></div>
@@ -309,6 +316,7 @@ form{margin-top:min(8vh,48px)}
   <div id="stage"></div>
   <div id="cover" class="hide"></div>
   <p id="msg" role="status"></p>
+  <p id="scnote" class="mut hide" role="status"></p>
   <div id="tools" class="tools">
     <p id="vttl" dir="auto"></p><p id="vmeta" class="mut"></p>
     <div class="trow"><button class="chip" id="spd" type="button"><bdi dir="ltr">1x</bdi></button><button class="chip" id="sk-" type="button" aria-label="رجّع 10 ثواني"><bdi dir="ltr">−10</bdi></button><button class="chip" id="sk+" type="button" aria-label="قدّم 10 ثواني"><bdi dir="ltr">+10</bdi></button><button class="chip" id="prv" type="button">السابق</button><button class="chip" id="nxt" type="button">التالي</button><button class="chip" id="nbtn" type="button">📝 ملاحظة</button><button class="chip" id="svb" type="button">+ حفظ</button><button class="chip" id="loop" type="button" aria-pressed="false">تكرار</button></div>
@@ -371,6 +379,9 @@ seedProg();
 const isDone=p=>!!(p&&(p.done||(p.dur&&p.t>=p.dur-Math.min(60,p.dur*.05))));
 function progOf(id){const p=prog[id]||{};return {t:p.t||0,dur:p.dur||0,done:isDone(p)}}
 
+/* SoundCloud's things among the others: a track or account 's:<number>', a playlist 'sl:<number>', and his own lists of tracks (sc:1) */
+const isSc=id=>/^s:\d/.test(id||''),isScL=k=>/^(sl:|q:s:)/.test(k||'')||!!(saved[k]&&saved[k].sc),unitOf=k=>isScL(k)?'مقطع':'فيديو';
+const SCK='calm-sc-chan',SCM='calm-sc-meta';let scMeta=ld(SCM),scOn=false,svc='yt';
 const NATIVE=()=>document.documentElement.dataset.calmApp==='1';
 let nseq=0;const npend={};
 addEventListener('message',e=>{const d=e.data;if(e.source!==window||!d||d.calm!=='res')return;const pr=npend[d.id];if(!pr)return;delete npend[d.id];d.error?pr.rej(new Error(d.error)):pr.res(d.data)});
@@ -397,7 +408,7 @@ function parse(text){
   return {v,list,index:parseInt(u.searchParams.get('index'))||0,t:secs(u.searchParams.get('t')||u.searchParams.get('start'))};
 }
 
-function th(id,c,pct){return `<span class="th ${c||''}"><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${pct?`<i style="width:${pct}%"></i>`:''}</span>`}
+function th(id,c,pct){if(isSc(id))return `<span class="th sq ${c||''}">${scThumb(id)}${pct?`<i style="width:${pct}%"></i>`:''}</span>`;return `<span class="th ${c||''}"><img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${pct?`<i style="width:${pct}%"></i>`:''}</span>`}
 
 let hshow=60;
 const dayOf=t=>{const d=new Date(t),n=new Date();d.setHours(0,0,0,0);n.setHours(0,0,0,0);const k=Math.round((n-d)/864e5);return k<=0?'النهارده':k===1?'امبارح':k<7?new Intl.DateTimeFormat('ar-EG',{weekday:'long'}).format(d):new Intl.DateTimeFormat('ar-EG-u-nu-latn',{day:'numeric',month:'long',year:'numeric'}).format(d)};
@@ -407,7 +418,7 @@ function renderHist(){
   const all=Object.keys(hist).filter(k=>!isPtr(k)&&hist[k]).sort((a,b)=>hist[b].updated-hist[a].updated),ids=q?all.filter(k=>has(hist[k].title,q)||has(hist[k].ptitle,q)):all;
   let day='';
   $('#hist').innerHTML=ids.length?ids.slice(0,hshow).map(k=>{const e=hist[k],pct=e.dur?Math.min(100,e.t/e.dur*100|0):0,d=dayOf(e.updated||0),head=d!==day?`<li class="day">${esc(d)}</li>`:'';day=d;
-    return head+`<li data-k="${esc(k)}"><button class="item hi"><span class="th"><img src="https://i.ytimg.com/vi/${esc(e.v)}/mqdefault.jpg" alt="" loading="lazy"><i style="width:${e.done?100:pct}%"></i></span><span class="tx"><span class="t">${esc(e.title)}</span>${e.list?`<span class="m">قائمة${e.ptitle?' «'+esc(e.ptitle)+'»':''}، فيديو ${(e.index||0)+1}</span>`:''}<span class="m">${e.done?'خلصت المشاهدة':'وقفت عند '+fmt(e.t)+' من '+fmt(e.dur)}</span></span></button><button class="del" aria-label="احذف من السجل">×</button></li>`}).join('')
+    return head+`<li data-k="${esc(k)}"><button class="item hi">${isSc(e.v)?th(e.v,'',e.done?100:pct):`<span class="th"><img src="https://i.ytimg.com/vi/${esc(e.v)}/mqdefault.jpg" alt="" loading="lazy"><i style="width:${e.done?100:pct}%"></i></span>`}<span class="tx"><span class="t">${esc(e.title)}</span>${e.list?`<span class="m">قائمة${e.ptitle?' «'+esc(e.ptitle)+'»':''}، ${unitOf(e.list)} ${(e.index||0)+1}</span>`:''}<span class="m">${isSc(e.v)?'<span class="tag">SoundCloud</span>':''}${e.done?(isSc(e.v)?'خلصته':'خلصت المشاهدة'):'وقفت عند '+fmt(e.t)+' من '+fmt(e.dur)}</span></span></button><button class="del" aria-label="احذف من السجل">×</button></li>`}).join('')
     :`<p class="mut">${q?'مفيش حاجة بالاسم ده في السجل.':'لسه مفيش حاجة في السجل.'}</p>`;
   $('#hf').classList.toggle('hide',!all.length);$('#hmore').classList.toggle('hide',ids.length<=hshow);
 }
@@ -462,6 +473,9 @@ function apiReady(cb){
 
 function play(p){
   if(OFFLINE_COPY){needNet();return}
+  const sc=isSc(p.v)||isScL(p.list)||!!p.ids&&isSc(p.ids[0]);
+  if(sc&&!scOn){scReady().then(on=>{if(on)play(p);else toast('مقاطع SoundCloud بتشتغل في آخر نسخة من تطبيق الأندرويد بس.')});return}
+  if(sc&&p.list&&!p.ids){openScList(p);return}
   if(window.dlCheck)dlCheck();
   {const o=document.getElementById('dlopts');if(o)o.classList.add('hide')}
   /* a queue = the videos of a saved channel in the order they were shown; it isn't a playlist, so it keeps no place of its own */
@@ -471,8 +485,9 @@ function play(p){
   /* a link or history row naming one video of a playlist that isn't saved: make sure that video is the one cued */
   const want=p.list&&!p.ids&&p.v?p.v:null;
   cur={key,list:p.list,v:p.v||id0,ptitle:p.ptitle||old.ptitle,ask:p.ask,want:null,queue:!!p.queue,chan:p.chan&&chans[p.chan]?p.chan:null,mine:!!(p.list&&saved[p.list]&&saved[p.list].mine),loop:false,
-    ids:p.ids?p.ids.slice():null,base:0,wl:0,more:p.more||null};
-  show('view');clearInfo();
+    ids:p.ids?p.ids.slice():null,base:0,wl:0,more:p.more||null,sc};
+  show('view');clearInfo();scNote('');
+  $('#stage').classList.toggle('snd',sc);$('#view').classList.toggle('sc',sc);
   $('#stage').classList.toggle('short',!!p.short);$('#vgrid').classList.toggle('two',!!p.list);
   $('#loop').setAttribute('aria-pressed','false');['prv','nxt'].forEach(x=>$('#'+x).classList.toggle('hide',!p.list));
   $('#plist').innerHTML='';$('#pcount').classList.add('hide');if($('#dlst'))$('#dlst').textContent='';$('#ask').classList.add('hide');$('#cover').classList.add('hide');$('#stage').classList.remove('hide');$('#msg').textContent='';setTitle((!want||old.v===want)&&old.title||(cur.v&&ttl(cur.v))||'');
@@ -485,24 +500,33 @@ function play(p){
   /* the video this unsaved playlist should be on; it can be past the 200 the player knows, until the whole list is here */
   if(p.list&&!p.ids){const v=want||(p.pos==null&&!p.index?old.v:null);if(v)cur.target={v,start}}
   const tok=cur;
-  apiReady(()=>{
+  (sc?scApi:apiReady)(()=>{
     if(cur!==tok)return;
     if(player){try{player.destroy()}catch(e){}}
     $('#stage').innerHTML='<div id="yt"></div>';
-    player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{rel:0,playsinline:1,modestbranding:1,iv_load_policy:3,origin:location.origin},events:{
+    player=new (sc?ScPlayer:YT.Player)('yt',{width:'100%',height:'100%',playerVars:{rel:0,playsinline:1,modestbranding:1,iv_load_policy:3,origin:location.origin},events:{
       onReady:()=>{
-        if(p.ids){openAt(idx,start,p.queue);renderList(p.ids)}
+        if(p.ids){openAt(idx,start,p.queue||sc);renderList(p.ids);if(sc&&p.ask&&!saved[p.list])showAsk()}
         else if(p.list){const far=idx>=WIN;player.cuePlaylist({listType:'playlist',list:p.list,index:far?0:idx,startSeconds:far?0:start});watchList()}
         else player.loadVideoById({videoId:p.v,startSeconds:start})},
       onStateChange:onState,
       onError:e=>{
-        $('#msg').textContent=[101,150,153].includes(e.data)?'صاحب الفيديو منع تشغيله خارج يوتيوب. ':'الرابط مش شغال أو الفيديو مش متاح. ';
+        $('#msg').textContent=cur&&cur.sc?'المقطع ده مش متاح (اتمسح، أو خاص، أو مقفول في بلدك). ':[101,150,153].includes(e.data)?'صاحب الفيديو منع تشغيله خارج يوتيوب. ':'الرابط مش شغال أو الفيديو مش متاح. ';
         const n=nextIdx();if(n>=0){const b=document.createElement('button');b.className='link';b.textContent='شغّل اللي بعده';b.onclick=()=>{$('#msg').textContent='';goTo(n)};$('#msg').appendChild(b)}
       }
     }});
   });
 }
 
+/* a SoundCloud playlist opens with its whole list */
+async function openScList(p){
+  toast('بفتح القايمة…');const at=[cur,cc,gs];
+  try{
+    const ids=await srcSc.list(p.list);if(at[0]!==cur||at[1]!==cc||at[2]!==gs)return; // he moved on meanwhile
+    $('#toast').innerHTML='';if(!ids.length){toast('القايمة دي فاضية.');return}
+    const i=p.v?ids.indexOf(p.v):-1;play({...p,ids,pos:i>=0?i:null});
+  }catch(e){toast(scErr(e))}
+}
 const setTitle=t=>{$('#ttl').textContent=t;$('#vttl').textContent=t};
 /* Shorts stay out of ordinary playlists; a saved channel's own Shorts, and what the user put in a list himself, play as they are */
 const own=id=>!!cur&&(cur.queue||cur.mine||!cur.list&&!!cur.chan||!!cur.chan&&chOf.get(id)===cur.chan);
@@ -543,6 +567,7 @@ function onState(e){
     if(cur.list){l=lst();i=pos()}
     if(cur.loop){try{if(cur.list)goTo(i);else{player.seekTo(0,true);player.playVideo()}}catch(_){}return}
     for(let j=i+1;j<l.length;j++)if(!skipIt(l[j])){nx=j;break}
+    if(cur.sc&&nx>=0&&set.auto!==false){goTo(nx);return} // sound goes straight on
     endScreen(i,nx,l);
   }
 }
@@ -554,7 +579,7 @@ function endScreen(i,nx,l){
   const c=$('#cover');c.classList.remove('hide');
   if(nx>=0){
     const id=l[nx];
-    c.innerHTML=`<button class="go" data-e="next"><span>الفيديو الجاي:</span> <span class="t" data-id="${esc(id)}">${esc(ttl(id)||'فيديو '+(nx+1))}</span></button>${set.auto===false?'':'<p class="mut" id="cdown">هيشتغل لوحده بعد 8 ثواني</p><button class="ghost" data-e="stay">وقّف التشغيل التلقائي</button>'}<button class="ghost" data-e="again">شغّل تاني من الأول</button><button class="ghost" data-e="back">رجوع</button>`;
+    c.innerHTML=`<button class="go" data-e="next"><span>${cur.sc?'المقطع الجاي':'الفيديو الجاي'}:</span> <span class="t" data-id="${esc(id)}">${esc(ttl(id)||(cur.sc?'مقطع ':'فيديو ')+(nx+1))}</span></button>${set.auto===false?'':'<p class="mut" id="cdown">هيشتغل لوحده بعد 8 ثواني</p><button class="ghost" data-e="stay">وقّف التشغيل التلقائي</button>'}<button class="ghost" data-e="again">شغّل تاني من الأول</button><button class="ghost" data-e="back">رجوع</button>`;
     if(!ttl(id))fetchTitles([id]);
     /* a course plays on by itself after a short pause, unless the user stops it */
     let left=8;clearInterval(endTimer);
@@ -588,15 +613,17 @@ function save(done){
   if(!player||!cur||!player.getCurrentTime) return;
   try{
     if(player.getPlayerState()===0)done=true;
+    const pv=!!player.pv;if(pv)done=false; // a 30-second preview isn't the track: it leaves no place and no ✓
     const d=player.getVideoData()||{},vid=d.video_id||cur.v;if(!vid)return;
     /* a video that hasn't loaded yet (no length) doesn't get a history entry */
     if(!hist['v:'+vid]&&!(player.getDuration()>0))return;
     const e=hist['v:'+vid]=hist['v:'+vid]||{};
     const real=cur.list&&!cur.queue;
-    Object.assign(e,{done:!!done,ptitle:real?cur.ptitle:undefined,list:real?cur.list:null,chan:cur.chan||undefined,v:vid,t:done?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
+    Object.assign(e,{done:!!done,ptitle:real?cur.ptitle:undefined,list:real?cur.list:null,chan:cur.chan||undefined,v:vid,t:done||pv?0:Math.floor(player.getCurrentTime()),dur:Math.floor(player.getDuration()||0),title:d.title||e.title||'بدون عنوان',updated:Date.now()});
     if(real){e.index=Math.max(0,pos());if(!cur.target||cur.target.v===vid)hist['p:'+cur.list]={ptr:1,v:vid,index:e.index,title:e.title,updated:e.updated}}else delete e.index;
     persist();
-    if(e.v&&e.dur){const o=prog[e.v]||{};prog[e.v]={t:done?e.dur:e.t,dur:e.dur,done:!!(done||o.done)};svj(PK,prog);paintProg(true)}
+    if(cur.sc)scKeep([vid]);
+    if(e.v&&e.dur&&!pv){const o=prog[e.v]||{};prog[e.v]={t:done?e.dur:e.t,dur:e.dur,done:!!(done||o.done)};svj(PK,prog);paintProg(true)}
   }catch(_){}
 }
 
@@ -606,7 +633,7 @@ function updSpd(){const r=(cur&&speeds[cur.key])||1;$('#spd').innerHTML='<bdi di
 $('#spd').onclick=()=>{
   if(!cur)return;
   const now=speeds[cur.key]||1;
-  sheet('سرعة التشغيل',RATES.map(r=>`<button type="button" class="opt" data-o="${r}"><span><bdi dir="ltr">${r}x</bdi>${r===1?' (العادي)':''}</span>${r===now?'<span class="ok">✓</span>':''}</button>`).join('')+opt('auto','شغّل الفيديو الجاي لوحده',set.auto!==false),b=>{
+  sheet('سرعة التشغيل',RATES.map(r=>`<button type="button" class="opt" data-o="${r}"><span><bdi dir="ltr">${r}x</bdi>${r===1?' (العادي)':''}</span>${r===now?'<span class="ok">✓</span>':''}</button>`).join('')+opt('auto',cur.sc?'شغّل المقطع الجاي لوحده':'شغّل الفيديو الجاي لوحده',set.auto!==false),b=>{
     if(b.dataset.o==='auto'){set.auto=set.auto===false;svj(STK,set);b.lastElementChild.className==='ok'?b.lastElementChild.remove():b.insertAdjacentHTML('beforeend','<span class="ok">✓</span>');return}
     const r=+b.dataset.o;closeThen(()=>{
       if(!cur)return;
@@ -617,8 +644,8 @@ $('#spd').onclick=()=>{
 };
 function skipBy(n){try{player.seekTo(Math.max(0,player.getCurrentTime()+n),true)}catch(_){}}
 $('[id="sk-"]').onclick=()=>skipBy(-10);$('[id="sk+"]').onclick=()=>skipBy(10);
-$('#nxt').onclick=()=>{const n=nextIdx();if(n>=0)goTo(n);else toast('ده آخر فيديو.')};
-$('#prv').onclick=()=>{const n=prevIdx();if(n>=0)goTo(n);else toast('ده أول فيديو.')};
+$('#nxt').onclick=()=>{const n=nextIdx();if(n>=0)goTo(n);else toast(cur&&cur.sc?'ده آخر مقطع.':'ده آخر فيديو.')};
+$('#prv').onclick=()=>{const n=prevIdx();if(n>=0)goTo(n);else toast(cur&&cur.sc?'ده أول مقطع.':'ده أول فيديو.')};
 $('#loop').onclick=()=>{if(!cur)return;cur.loop=!cur.loop;$('#loop').setAttribute('aria-pressed',cur.loop)};
 $('#svb').onclick=()=>{const id=curVid();let t='';try{const d=player.getVideoData();if(d.video_id===id)t=d.title}catch(_){}if(id)saveTo({id,title:t||ttl(id)})};
 /* keyboard, on a computer or a tablet with one */
@@ -708,6 +735,7 @@ function home(){stop();show('home');render();if(cc)drawChan();scrollTo(0,homeY)}
 const back=()=>home();
 
 function submit(text){
+  if(isScLink(text)&&!parse(text)){openScLink(text);return}
   const p=parse(text);
   if(p&&p.shorts){$('#err').textContent='الـ Shorts بتفتح من جوه القنوات المحفوظة بس.';return}
   if(p&&p.channel){$('#err').textContent='';$('#u').value='';tab('chan');if(cc)closeChan();clTab('all');$('#cu').value=p.channel;addChan(p.channel);return}
@@ -733,7 +761,7 @@ function openHist(k,at){
   const x=hist[k];if(!x)return;
   const sv=x.list&&saved[x.list]&&saved[x.list].ids.length?saved[x.list]:null,pos=sv?sv.ids.indexOf(x.v):-1,t=at||(!x.done&&x.t&&x.t<(x.dur||0)*.95?x.t:0),chan=x.chan;
   if(sv&&pos>=0)play({list:x.list,ids:sv.ids,ptitle:sv.name,pos,v:x.v,t,chan});
-  else if(String(x.list||'').startsWith('my:'))play({v:x.v,t,chan});
+  else if(String(x.list||'').startsWith('my:')||isSc(x.v)&&at)play({v:x.v,t,chan});
   else if(sv&&!at)play({list:x.list,ids:sv.ids,ptitle:sv.name,chan});
   else if(sv||at)play({v:x.v,t,chan});
   else play({v:x.v,list:x.list||null,pos:x.list?(x.index||0):null,t,ptitle:x.ptitle,chan});
@@ -769,7 +797,7 @@ let shorts=new Set();try{shorts=new Set(JSON.parse(localStorage.getItem('calm-sh
 /* which videos of an ordinary playlist are Shorts: asked for the ones around the current video, once each */
 let shortsChecked=new Set();try{shortsChecked=new Set(JSON.parse(localStorage.getItem('calm-noshorts'))||[])}catch(e){}
 async function checkShorts(){
-  const c=cur;if(!NATIVE()||!c||!c.list||c.queue||c.mine||c.checking)return;
+  const c=cur;if(!NATIVE()||!c||c.sc||!c.list||c.queue||c.mine||c.checking)return;
   const l=lst(),i=Math.max(0,pos()),todo=l.slice(Math.max(0,i-40),i+110).filter(id=>!shorts.has(id)&&!shortsChecked.has(id)&&!own(id));
   c.checking=true;
   for(let k=0;k<todo.length&&cur===c;k+=50){
@@ -788,7 +816,7 @@ function applyShorts(){
 function skipShort(){
   try{const id=player&&player.getVideoData().video_id;if(id&&skipIt(id)){const n=nextIdx();if(n>=0)goTo(n);else{player.stopVideo();$('#msg').textContent='القائمة خلصت (اتخطيت الـ Shorts).'}}}catch(e){}
 }
-const rowHtml=(id,i)=>`<li><button class="pi" data-i="${i}"><span>${i+1}</span>${th(id,'sm')}<span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;min-width:0">${esc(ttl(id)||'فيديو '+(i+1))}</span></button></li>`;
+const rowHtml=(id,i)=>`<li><button class="pi" data-i="${i}"><span>${i+1}</span>${th(id,'sm')}<span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;min-width:0">${esc(ttl(id)||(isSc(id)?'مقطع ':'فيديو ')+(i+1))}</span></button></li>`;
 function renderList(ids){
   $('#plist').innerHTML=ids.map(rowHtml).join('');nowRow=null;
   markCur();paintProg();applyShorts();
@@ -812,7 +840,7 @@ function paintRow(i){
 function paintProg(one){
   const l=$('#plist').children.length?lst():[],c=$('#pcount');
   if(one)paintRow(pos());else for(let i=0;i<l.length;i++)paintRow(i);
-  if(cur&&cur.queue){c.textContent='من قناة «'+(cur.ptitle||'')+'»';c.classList.remove('hide');return}
+  if(cur&&cur.queue){c.textContent=(cur.sc?'من حساب «':'من قناة «')+(cur.ptitle||'')+'»';c.classList.remove('hide');return}
   /* how many videos of this playlist are finished (Shorts left out) */
   let total=0,done=0;l.forEach(id=>{if(skipIt(id))return;total++;if(progOf(id).done)done++});
   c.textContent=total?'خلصت '+done+' من '+total+(done===total?' ✓':''):'';c.classList.toggle('hide',!total);
@@ -825,7 +853,9 @@ function markCur(){
   const sd=$('#vside');if(sd.scrollHeight>sd.clientHeight+4)sd.scrollTop+=n.getBoundingClientRect().top-sd.getBoundingClientRect().top-80;
 }
 async function fetchTitles(ids){
-  const todo=ids.filter(id=>!ttl(id));let k=0;if(!todo.length)return;
+  const sct=scOn?ids.filter(id=>isSc(id)&&!ttl(id)):[];
+  for(let i=0;i<sct.length;i+=50)native('scTracks',{ids:sct.slice(i,i+50)}).then(a=>a.forEach(x=>{scItem(x);titles[x.id]=x.title;scKeep([x.id]);document.querySelectorAll('.t[data-id="'+x.id+'"]').forEach(el=>el.textContent=x.title)})).catch(()=>{});
+  const todo=ids.filter(id=>!isSc(id)&&!ttl(id));let k=0;if(!todo.length)return;
   const worker=async()=>{
     while(k<todo.length){
       const id=todo[k++];
@@ -848,10 +878,11 @@ const persistSaved=()=>{try{localStorage.setItem(SK,JSON.stringify(saved))}catch
 
 function tab(t){
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
-  ['main','hist','saved','chan','off','notes'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==t));
+  const at=t==='sc'?'chan':t;['main','hist','saved','chan','off','notes'].forEach(x=>$('#tab-'+x).classList.toggle('hide',x!==at));
+  if(at==='chan'&&svc!==(t==='sc'?'sc':'yt')){svc=t==='sc'?'sc':'yt';applySvc()}
   if(t==='saved')closeEdit();
   if(t==='off'){renderOff();renderHelperBox()}
-  if(t==='chan')loadFeed();
+  if(at==='chan')loadFeed();
   deep();
   if(t==='notes')renderNotesTab();
 }
@@ -861,7 +892,8 @@ function showAsk(){
   const a=$('#ask'),list=cur.list;a.classList.remove('hide');
   let real=null,edited=false;
   /* default name = the playlist's real title when YouTube gives it */
-  fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/playlist?list='+list)).then(r=>r.ok?r.json():null)
+  if(cur.sc)real=cur.ptitle;
+  else fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/playlist?list='+list)).then(r=>r.ok?r.json():null)
     .then(j=>{if(j&&j.title){real=j.title;const i=$('#sname');if(i&&!edited)i.value=real}}).catch(()=>{});
   a.innerHTML='<span>تحفظ القائمة دي؟</span><button class="go" data-a="y" style="flex:0 0 auto;padding:10px 22px">أيوه</button><button class="ghost" data-a="n" style="padding:10px 22px">لأ</button>';
   const doSave=async()=>{
@@ -890,8 +922,8 @@ function course(x){
   return {done,total,first,any};
 }
 function renderSaved(){
-  const ks=Object.keys(saved).sort((a,b)=>(b===LATER)-(a===LATER)||saved[b].created-saved[a].created);
-  $('#saved').innerHTML=ks.length?ks.map(k=>{const c=course(saved[k]);return `<li data-k="${esc(k)}"><button class="item hi">${saved[k].ids.length?th(saved[k].ids[0],'',c.total?c.done/c.total*100|0:0):''}<span class="tx"><span class="t">${esc(saved[k].name)}</span>${c.any?`<span class="m">خلصت ${c.done} من ${c.total}${c.first<0?' ✓':''}</span>${c.first>=0?`<span class="m acc">كمّل من فيديو ${c.first+1}</span>`:''}`:`<span class="m">${c.total} فيديو</span>`}</span></button>${saved[k].mine?'':'<button class="del" data-a="upd" style="font-size:15px">تحديث</button>'}<button class="del" data-a="edit" style="font-size:15px">ترتيب</button><button class="del" data-a="rm" aria-label="احذف القائمة">×</button></li>`}).join('')
+  const ks=Object.keys(saved).sort((a,b)=>isLater(b)-isLater(a)||saved[b].created-saved[a].created);
+  $('#saved').innerHTML=ks.length?ks.map(k=>{const c=course(saved[k]);return `<li data-k="${esc(k)}"><button class="item hi">${saved[k].ids.length?th(saved[k].ids[0],'',c.total?c.done/c.total*100|0:0):''}<span class="tx"><span class="t">${esc(saved[k].name)}</span>${isScL(k)?'<span class="m"><span class="tag">SoundCloud</span></span>':''}${c.any?`<span class="m">خلصت ${c.done} من ${c.total}${c.first<0?' ✓':''}</span>${c.first>=0?`<span class="m acc">كمّل من ${unitOf(k)} ${c.first+1}</span>`:''}`:`<span class="m">${c.total} ${unitOf(k)}</span>`}</span></button>${saved[k].mine?'':'<button class="del" data-a="upd" style="font-size:15px">تحديث</button>'}<button class="del" data-a="edit" style="font-size:15px">ترتيب</button><button class="del" data-a="rm" aria-label="احذف القائمة">×</button></li>`}).join('')
     :'<p class="mut">لسه ما حفظتش أي قائمة. لما تضيف قائمة تشغيل هيسألك لو عايز تحفظها، وتقدر تعمل قوائمك بنفسك من زرار «+ حفظ» تحت أي فيديو.</p>';
 }
 $('#saved').addEventListener('click',e=>{
@@ -905,11 +937,14 @@ $('#saved').addEventListener('click',e=>{
 });
 
 /* ---------- the user's own lists ---------- */
-const LATER='my:later',myKeys=()=>Object.keys(saved).filter(k=>saved[k].mine).sort((a,b)=>(b===LATER)-(a===LATER)||saved[b].created-saved[a].created);
-function newList(name){const k='my:'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saved[k]={name:name||'قائمة جديدة',ids:[],created:Date.now(),mine:1};return k}
+/* a list holds videos or SoundCloud tracks, never both, as one player plays a list; each kind has its own «بعدين» */
+const LATER='my:later',SCLATER='my:sc-later',laterOf=id=>isSc(id)?SCLATER:LATER,laterName=k=>k===SCLATER?'أسمعه بعدين':'أشوفه بعدين',isLater=k=>+(k===LATER||k===SCLATER);
+const myKeys=sc=>Object.keys(saved).filter(k=>saved[k].mine&&!!saved[k].sc===!!sc).sort((a,b)=>isLater(b)-isLater(a)||saved[b].created-saved[a].created);
+function newList(name,sc){const k='my:'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);saved[k]={name:name||'قائمة جديدة',ids:[],created:Date.now(),mine:1,...(sc?{sc:1}:{})};return k}
 /* puts a video in one of his lists, or takes it out if it's there; true = it's in now */
 function putIn(k,v){
-  if(k===LATER&&!saved[k])saved[k]={name:'أشوفه بعدين',ids:[],created:Date.now(),mine:1};
+  if(isLater(k)&&!saved[k])saved[k]={name:laterName(k),ids:[],created:Date.now(),mine:1,...(k===SCLATER?{sc:1}:{})};
+  if(isSc(v.id))scKeep([v.id]);
   const L=saved[k];if(!L)return false;const i=L.ids.indexOf(v.id);
   if(i>=0)L.ids.splice(i,1);
   else{L.ids.push(v.id);if(L.removed)L.removed=L.removed.filter(x=>x!==v.id);if(v.title&&!titles[v.id]){titles[v.id]=v.title;try{localStorage.setItem('calm-titles',JSON.stringify(titles))}catch(e){}}}
@@ -918,9 +953,10 @@ function putIn(k,v){
 const nameForm='<form id="nlf" class="qf"><input id="nln" dir="auto" autocomplete="off" placeholder="اسم القائمة" aria-label="اسم القائمة"><button class="go">اعملها</button></form>';
 function saveTo(v){
   v={id:v.id,title:v.title||ttl(v.id)};
-  const rows=()=>(saved[LATER]?'':opt(LATER,'أشوفه بعدين'))+myKeys().map(k=>opt(k,saved[k].name,saved[k].ids.includes(v.id))).join('')+'<p class="mut" style="margin:14px 0 0">أو اعمل قائمة جديدة وحطه فيها:</p>'+nameForm;
-  const draw=()=>{sheet('احفظ «'+(v.title||'الفيديو')+'» في',rows(),b=>{if(!b.dataset.o)return;const on=putIn(b.dataset.o,v);draw();toast(on?'اتضاف لـ«'+saved[b.dataset.o].name+'».':'اتشال من «'+saved[b.dataset.o].name+'».')});
-    $('#nlf').onsubmit=e=>{e.preventDefault();const n=$('#nln').value.trim();if(!n)return;putIn(newList(n),v);closeThen(()=>toast('اتضاف لـ«'+n+'».'))}};
+  const sc=isSc(v.id),lt=laterOf(v.id);
+  const rows=()=>(saved[lt]?'':opt(lt,laterName(lt)))+myKeys(sc).map(k=>opt(k,saved[k].name,saved[k].ids.includes(v.id))).join('')+'<p class="mut" style="margin:14px 0 0">أو اعمل قائمة جديدة وحطه فيها:</p>'+nameForm;
+  const draw=()=>{sheet('احفظ «'+(v.title||(sc?'المقطع':'الفيديو'))+'» في',rows(),b=>{if(!b.dataset.o)return;const on=putIn(b.dataset.o,v);draw();toast(on?'اتضاف لـ«'+saved[b.dataset.o].name+'».':'اتشال من «'+saved[b.dataset.o].name+'».')});
+    $('#nlf').onsubmit=e=>{e.preventDefault();const n=$('#nln').value.trim();if(!n)return;putIn(newList(n,sc),v);closeThen(()=>toast('اتضاف لـ«'+n+'».'))}};
   draw();
 }
 $('#newlb').onclick=()=>{sheet('قائمة جديدة',nameForm,null);$('#nlf').onsubmit=e=>{e.preventDefault();const n=$('#nln').value.trim();if(!n)return;newList(n);persistSaved();closeThen(()=>{renderSaved();toast('اتعملت «'+n+'». ضيف فيها من زرار «+ حفظ» تحت أي فيديو.')})}};
@@ -930,13 +966,13 @@ function markDone(id,on){
 }
 /* ⋮ on a video */
 function videoMenu(v,redraw){
-  const d=progOf(v.id).done,l=!!(saved[LATER]&&saved[LATER].ids.includes(v.id));
-  sheet(v.title||ttl(v.id)||'فيديو',opt('later',l?'شيله من «أشوفه بعدين»':'أشوفه بعدين',l)+opt('list','ضيفه لقائمة…')+opt('done',d?'رجّعه «مش متشاف»':'علّمه «خلصته»',d)+opt('copy','انسخ الرابط'),b=>closeThen(()=>{
+  const d=progOf(v.id).done,lt=laterOf(v.id),ln=laterName(lt),l=!!(saved[lt]&&saved[lt].ids.includes(v.id)),sl=scOf(v.id).link;
+  sheet(v.title||ttl(v.id)||(isSc(v.id)?'مقطع':'فيديو'),opt('later',l?'شيله من «'+ln+'»':ln,l)+opt('list','ضيفه لقائمة…')+opt('done',d?(isSc(v.id)?'شيل علامة «خلصته»':'رجّعه «مش متشاف»'):'علّمه «خلصته»',d)+(isSc(v.id)&&!sl?'':opt('copy','انسخ الرابط')),b=>closeThen(()=>{
     const o=b.dataset.o;
-    if(o==='later')toast(putIn(LATER,v)?'اتضاف لـ«أشوفه بعدين».':'اتشال من «أشوفه بعدين».');
+    if(o==='later')toast(putIn(lt,v)?'اتضاف لـ«'+ln+'».':'اتشال من «'+ln+'».');
     else if(o==='list')saveTo(v);
     else if(o==='done'){markDone(v.id,!d);if(redraw)redraw()}
-    else if(o==='copy')copyText('https://www.youtube.com/watch?v='+v.id);
+    else if(o==='copy')copyText(isSc(v.id)?scUrl(sl):'https://www.youtube.com/watch?v='+v.id);
   }));
 }
 async function copyText(t){try{await navigator.clipboard.writeText(t);toast('الرابط اتنسخ.')}catch(e){toast('مقدرتش أنسخ الرابط.')}}
@@ -944,7 +980,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('ا�
 /* ---------- all notes ---------- */
 function renderNotesTab(){
   if($('#tab-notes').classList.contains('hide'))return;
-  const q=$('#nq').value.trim().toLowerCase(),name=id=>(hist['v:'+id]||{}).title||ttl(id)||'فيديو';
+  const q=$('#nq').value.trim().toLowerCase(),name=id=>(hist['v:'+id]||{}).title||ttl(id)||(isSc(id)?'مقطع':'فيديو');
   const last=a=>Math.max(...a.map(n=>n.at||0));
   const ids=Object.keys(notes).filter(id=>Array.isArray(notes[id])&&notes[id].length).sort((a,b)=>last(notes[b])-last(notes[a]));
   $('#nqf').classList.toggle('hide',!ids.length);
@@ -975,10 +1011,10 @@ async function updateSaved(k){
   if(updating)return;updating=true;
   const x=saved[k],m=$('#smsg');m.textContent='بحدّث «'+x.name+'»…';
   try{
-    const ids=await fullList(k,a=>{m.textContent='بحدّث «'+x.name+'»… '+a.length+' فيديو'});
+    const ids=await fullList(k,a=>{m.textContent='بحدّث «'+x.name+'»… '+a.length+' '+unitOf(k)});
     const have=new Set(x.ids),gone=new Set(x.removed||[]),add=ids.filter(id=>!have.has(id)&&!gone.has(id));
     x.ids.push(...add);add.forEach(id=>{const t=seenT.get(id);if(t)titles[id]=t});try{localStorage.setItem('calm-titles',JSON.stringify(titles))}catch(e){}persistSaved();renderSaved();
-    m.textContent=add.length?'اتضاف '+add.length+' فيديو جديد في آخر «'+x.name+'».':'«'+x.name+'» متحدّثة، مفيش فيديوهات جديدة.';
+    m.textContent=add.length?'اتضاف '+add.length+' '+unitOf(k)+' جديد في آخر «'+x.name+'».':'«'+x.name+'» متحدّثة، مفيش '+(isScL(k)?'مقاطع':'فيديوهات')+' جديدة.';
   }catch(e){m.textContent='مقدرتش أحدّث القائمة. اتأكد من الإنترنت ومن إن القائمة مش خاصة.'}
   updating=false;
 }
@@ -989,7 +1025,7 @@ function openEdit(k){
   editKey=k;const x=saved[k],el=$('#edit');
   ['saved','newl'].forEach(x=>$('#'+x).classList.add('hide'));el.classList.remove('hide');
   el.innerHTML='<div class="row" style="align-items:center;margin-bottom:8px"><button class="ghost" data-a="done">تم</button><input id="ename" value="'+esc(x.name)+'" aria-label="اسم القائمة" style="flex:1;direction:rtl;text-align:start;padding:10px"></div><ul>'
-    +x.ids.map((id,i)=>`<li><span class="mut" style="min-width:2.2em;align-self:center">${i+1}</span>${th(id,'sm')}<span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;min-width:0;align-self:center;padding:10px 0">${esc(ttl(id)||'فيديو '+(i+1))}</span><span class="mv"><button data-m="-1" data-i="${i}" aria-label="لأعلى" ${i?'':'disabled'}>▲</button><button data-m="1" data-i="${i}" aria-label="لأسفل" ${i<x.ids.length-1?'':'disabled'}>▼</button></span><button class="del" data-d="${i}" aria-label="احذف من القائمة" style="margin-inline-start:10px">×</button></li>`).join('')+'</ul>';
+    +x.ids.map((id,i)=>`<li><span class="mut" style="min-width:2.2em;align-self:center">${i+1}</span>${th(id,'sm')}<span class="t" data-id="${esc(id)}" style="white-space:normal;flex:1;min-width:0;align-self:center;padding:10px 0">${esc(ttl(id)||(isSc(id)?'مقطع ':'فيديو ')+(i+1))}</span><span class="mv"><button data-m="-1" data-i="${i}" aria-label="لأعلى" ${i?'':'disabled'}>▲</button><button data-m="1" data-i="${i}" aria-label="لأسفل" ${i<x.ids.length-1?'':'disabled'}>▼</button></span><button class="del" data-d="${i}" aria-label="احذف من القائمة" style="margin-inline-start:10px">×</button></li>`).join('')+'</ul>';
   $('#smsg').textContent='';fetchTitles(x.ids);
 }
 $('#edit').addEventListener('change',e=>{if(e.target.id==='ename'&&editKey){const v=e.target.value.trim();if(v){saved[editKey].name=v;persistSaved()}}});
@@ -998,7 +1034,7 @@ $('#edit').addEventListener('click',e=>{
   if(b.dataset.a==='done'){navBack(closeEditDone);return}
   if(b.dataset.d!=null){
     const L=saved[editKey],i=+b.dataset.d;
-    if(confirm('تحذف هذا الفيديو من القائمة؟')){(L.removed=L.removed||[]).push(L.ids[i]);L.ids.splice(i,1);persistSaved();openEdit(editKey)}
+    if(confirm(isScL(editKey)?'تحذف المقطع ده من القائمة؟':'تحذف هذا الفيديو من القائمة؟')){(L.removed=L.removed||[]).push(L.ids[i]);L.ids.splice(i,1);persistSaved();openEdit(editKey)}
     return;
   }
   const i=+b.dataset.i,j=i+(+b.dataset.m),ids=saved[editKey].ids;
@@ -1007,7 +1043,7 @@ $('#edit').addEventListener('click',e=>{
 });
 
 const HELPER='http://localhost:47123/',IS_ANDROID=/Android/i.test(navigator.userAgent),IN_APP=/CalmApp\//.test(navigator.userAgent)||document.documentElement.dataset.calmApp==='1'||(()=>{try{if(document.referrer.startsWith('android-app://'))sessionStorage.setItem('calm-twa','1');return sessionStorage.getItem('calm-twa')==='1'}catch(e){return false}})();
-const PRIVATE=location.origin==='http://localhost:47123',VERSION='2.0.0';
+const PRIVATE=location.origin==='http://localhost:47123',VERSION='2.1.0';
 const APK='https://github.com/mohamedomar68866-web/calm-player-0.6/releases/latest/download/calm-player.apk';
 let dlBusy=false;
 function dlErr(e){
@@ -1133,7 +1169,7 @@ function renderHelperBox(){
 }
 
 /* ---------- backup / intro / about ---------- */
-const BK=['calm-player-history-v1','calm-saved-v1','calm-chan-v1','calm-titles','calm-notes','calm-prog','calm-speed','calm-set'];
+const BK=['calm-player-history-v1','calm-saved-v1','calm-chan-v1','calm-titles','calm-notes','calm-prog','calm-speed','calm-set',SCK,SCM];
 $('#ver').textContent=VERSION+(PRIVATE?' (خاص)':'');
 $('#exp').onclick=()=>{
   const data={app:'calm-player',v:1,exported:new Date().toISOString(),data:{}};
@@ -1151,7 +1187,8 @@ $('#impf').addEventListener('change',async e=>{
     if(!d||d.app!=='calm-player'||typeof d.data!=='object')throw new Error('bad');
     let n=0;
     BK.forEach(k=>{const x=d.data[k];if(x&&typeof x==='object'&&!Array.isArray(x)){let cur0={};try{cur0=JSON.parse(localStorage.getItem(k))||{}}catch(_){}localStorage.setItem(k,JSON.stringify(Object.assign(cur0,x)));n+=Object.keys(x).length}});
-    try{hist=JSON.parse(localStorage.getItem(KEY))||{};saved=JSON.parse(localStorage.getItem(SK))||{};chans=JSON.parse(localStorage.getItem(CK))||{};titles=JSON.parse(localStorage.getItem('calm-titles'))||{}}catch(_){}
+    try{hist=JSON.parse(localStorage.getItem(KEY))||{};saved=JSON.parse(localStorage.getItem(SK))||{};loadChans();titles=JSON.parse(localStorage.getItem('calm-titles'))||{}}catch(_){}
+    scMeta=ld(SCM);
     migrateHist();prog=ld(PK);speeds=ld(SPK);notes=ld(NK);set=ld(STK);seedProg();
     render();renderChans();showIntro();
     $('#bmsg').textContent='اترجعت النسخة ('+n+' عنصر).';
@@ -1159,8 +1196,8 @@ $('#impf').addEventListener('change',async e=>{
 });
 $('#wipe').onclick=()=>{
   if(!confirm('هيتمسح السجل والقوائم والقنوات والملاحظات من الجهاز ده. متأكد؟'))return;
-  BK.concat(['calm-key','calm-feed']).forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
-  hist={};saved={};chans={};titles={};prog={};speeds={};notes={};set={};feed={at:0,items:[]};ck='';$('#kinp').value='';render();renderChans();showIntro();
+  BK.concat(['calm-key','calm-feed','calm-sc-feed']).forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
+  hist={};saved={};chans={};titles={};prog={};speeds={};notes={};set={};feed={at:0,items:[]};scFeed={at:0,items:[]};scMeta={};ck='';$('#kinp').value='';render();renderChans();showIntro();
   $('#bmsg').textContent='اتمسح. (ملفاتي ليها زرار حذف لوحدها.)';
 };
 function showIntro(){$('#intro').classList.toggle('hide',Object.keys(hist).some(k=>!isPtr(k)))}
@@ -1301,9 +1338,11 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)lsave()});
 
 const CK='calm-chan-v1',KK='calm-key';
 let chans={},ck='',cc=null;
-try{chans=JSON.parse(localStorage.getItem(CK))||{}}catch(e){}
+/* SoundCloud accounts are kept apart on the phone, so an older copy of the page never meets them among the channels */
+function loadChans(){chans={...ld(SCK),...ld(CK)}}
+loadChans();
 try{ck=localStorage.getItem(KK)||''}catch(e){}
-const saveChans=()=>{try{localStorage.setItem(CK,JSON.stringify(chans))}catch(e){}};
+const saveChans=()=>{const y={},c={};for(const k in chans)(isSc(k)?c:y)[k]=chans[k];svj(CK,y);svj(SCK,c)};
 const keyErr=e=>(e.detail&&e.message==='forbidden'?'رفض يوتيوب الطلب: '+e.detail+' ':'')+({nokey:'أضف مفتاح API من الأسفل أولًا.',keyInvalid:'المفتاح غير صحيح أو مقيّد بنطاق آخر.',quotaExceeded:'انتهت الحصة اليومية للمفتاح.',accessNotConfigured:'فعّل YouTube Data API v3 للمشروع.',forbidden:'راجع تقييد النطاق للمفتاح في Google Cloud.'}[e.message]||'تعذر التحميل. تأكد من الاتصال والمفتاح.');
 async function api(path,params){
   if(!ck)throw new Error('nokey');
@@ -1329,10 +1368,10 @@ const KEYTIP='عشان تشوف كل محتوى القنوات على الموق
 let caps=null;
 async function rich(){
   if(!NATIVE())return false;
-  if(caps===null){try{caps=!!(await native('caps')).yt}catch(e){if(!/denied|unknown/.test(e.message))return false;caps=false}}
+  if(caps===null){try{const c=await native('caps');if(c.sc&&!scOn){scOn=true;scShow()}caps=!!c.yt}catch(e){if(!/denied|unknown/.test(e.message))return false;caps=false}}
   return caps;
 }
-async function source(){return await rich()?srcNative:!NATIVE()&&ck?srcKeyed:srcBasic}
+async function source(id){return isSc(id)||isScL(id)?srcSc:await rich()?srcNative:!NATIVE()&&ck?srcKeyed:srcBasic}
 const nfc=new Intl.NumberFormat('ar-EG-u-nu-latn',{notation:'compact',maximumFractionDigits:1}),rtf=new Intl.RelativeTimeFormat('ar-EG-u-nu-latn',{numeric:'auto'});
 function ago(t){const s=(Date.now()-t)/1000;for(const [u,n] of [['year',31536e3],['month',2592e3],['week',6048e2],['day',864e2],['hour',3600],['minute',60]])if(s>=n)return rtf.format(-Math.floor(s/n),u);return 'دلوقتي'}
 /* «قبل 3 أيام» / "3 days ago" back to a time, only for putting things in order */
@@ -1473,6 +1512,7 @@ const srcBasic={
 };
 /* every video of a playlist, however long it is */
 async function fullList(id,onPage,have){
+  if(isScL(id))return srcSc.list(id,onPage);
   const s=await source();
   if(s!==srcBasic){try{const a=await s.list(id,onPage);if(a.length)return a}catch(e){}}
   return have||listIds(id);
@@ -1518,11 +1558,11 @@ async function searchIndex(cs,q){
 /* ---------- list of channels ---------- */
 let clT='all';
 function deep(){document.body.classList.toggle('deep',!$('#tab-chan').classList.contains('hide')&&!!(cc||gs))}
-const chKeys=()=>Object.keys(chans).sort((a,b)=>(chans[b].pin||0)-(chans[a].pin||0)||chans[b].added-chans[a].added);
+const chKeys=()=>Object.keys(chans).filter(k=>isSc(k)===(svc==='sc')).sort((a,b)=>(chans[b].pin||0)-(chans[a].pin||0)||chans[b].added-chans[a].added);
 function renderChans(){
   const ks=chKeys(),n=newCounts();
   $('#cltabs').classList.toggle('hide',!ks.length);$('#gsf').classList.toggle('hide',!ks.length);
-  $('#clist').innerHTML=ks.length?ks.map(k=>`<li data-k="${esc(k)}"><button class="item hi"><span class="th" style="flex-basis:64px;aspect-ratio:1;border-radius:50%"><img src="${esc(chans[k].img)}" alt="" loading="lazy"></span><span class="tx"><span class="t">${esc(chans[k].name)}</span>${chans[k].pin||n[k]?`<span class="m">${n[k]?`<span class="badge">${n[k]} جديد</span> `:''}${chans[k].pin?'📌 مثبتة':''}</span>`:''}</span></button><button class="del dots" aria-label="خيارات القناة">⋮</button></li>`).join(''):'<p class="mut">لسه ما حفظتش أي قناة. الصق رابط القناة فوق، أو افتح أي فيديو ودوس «احفظ القناة» تحته.</p>';
+  $('#clist').innerHTML=ks.length?ks.map(k=>`<li data-k="${esc(k)}"><button class="item hi"><span class="th" style="flex-basis:64px;aspect-ratio:1;border-radius:50%"><img src="${esc(chans[k].img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span><span class="tx"><span class="t">${esc(chans[k].name)}</span>${chans[k].pin||n[k]?`<span class="m">${n[k]?`<span class="badge">${n[k]} جديد</span> `:''}${chans[k].pin?(isSc(k)?'📌 مثبت':'📌 مثبتة'):''}</span>`:''}</span></button><button class="del dots" aria-label="خيارات">⋮</button></li>`).join(''):svc==='sc'?'<p class="mut">لسه ما حفظتش أي حساب SoundCloud. الصق رابط الحساب فوق، أو شغّل أي مقطع ودوس «احفظ الحساب» تحته.</p>':'<p class="mut">لسه ما حفظتش أي قناة. الصق رابط القناة فوق، أو افتح أي فيديو ودوس «احفظ القناة» تحته.</p>';
 }
 function clTab(t){
   clT=t;document.querySelectorAll('#cltabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.c===t));
@@ -1532,6 +1572,7 @@ function clTab(t){
 $('#cltabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)clTab(b.dataset.c)});
 async function addChan(text){
   const m=$('#cmsg');text=String(text||'').trim();if(!text)return;
+  if(svc==='sc'){scAddText(text);return}
   m.textContent='بجيب القناة…';
   const done=c=>{const old=chans[c.id];chans[c.id]=Object.assign({added:Date.now(),seen:Date.now()-6048e5},old,c,{up:'UU'+c.id.slice(2)});saveChans();$('#cu').value='';m.textContent=old?'«'+c.name+'» محفوظة عندك قبل كده.':'اتحفظت «'+c.name+'».';renderChans();loadFeed(true)};
   try{
@@ -1546,18 +1587,19 @@ $('#cf').addEventListener('submit',e=>{e.preventDefault();addChan($('#cu').value
 $('#clist').addEventListener('click',e=>{
   const li=e.target.closest('li');if(!li)return;const k=li.dataset.k,c=chans[k];if(!c)return;
   if(!e.target.closest('.dots')){openChan(k);return}
-  sheet(c.name,opt('pin',c.pin?'شيل التثبيت':'ثبّتها فوق')+opt('del','احذف القناة من المحفوظات'),b=>closeThen(()=>{
+  sheet(c.name,opt('pin',c.pin?'شيل التثبيت':isSc(k)?'ثبّته فوق':'ثبّتها فوق')+opt('del',isSc(k)?'احذف الحساب من المحفوظات':'احذف القناة من المحفوظات'),b=>closeThen(()=>{
     if(b.dataset.o==='pin'){if(c.pin)delete c.pin;else c.pin=Date.now();saveChans();renderChans()}
-    else if(confirm('تحذف القناة «'+c.name+'» من المحفوظات؟')){delete chans[k];delete chMem[k];saveChans();renderChans()}
+    else if(confirm((isSc(k)?'تحذف الحساب «':'تحذف القناة «')+c.name+'» من المحفوظات؟')){delete chans[k];delete chMem[k];saveChans();renderChans()}
   }));
 });
 
 /* ---------- new videos of all saved channels ---------- */
 let feed={at:0,items:[]},feeding=false;try{feed=JSON.parse(localStorage.getItem('calm-feed'))||feed}catch(e){}
-const feedItems=()=>feed.items.filter(v=>chans[v.ch]);
+const feedItems=()=>(svc==='sc'?scFeed.items.map(v=>scSeen.get(v.id)||scItem(v)):feed.items).filter(v=>chans[v.ch]);
 function newCounts(){const n={};feedItems().forEach(v=>{if((v.at||0)>(chans[v.ch].seen||Date.now()-6048e5)&&!prog[v.id])n[v.ch]=(n[v.ch]||0)+1});return n}
 async function loadFeed(force){
-  const ids=Object.keys(chans);if(feeding||!ids.length||OFFLINE_COPY&&!navigator.onLine)return;
+  if(svc==='sc')return loadScFeed(force);
+  const ids=Object.keys(chans).filter(k=>!isSc(k));if(feeding||!ids.length||OFFLINE_COPY&&!navigator.onLine)return;
   if(!force&&Date.now()-feed.at<18e5)return;
   const s=await source();if(!s.latest){if(clT==='new')$('#cnewm').textContent='«الجديد» محتاج '+(NATIVE()?'آخر نسخة من تطبيق الأندرويد.':'مفتاح API، أو تطبيق الأندرويد.');return}
   feeding=true;if(clT==='new')$('#cnewm').textContent='بجيب الجديد…';
@@ -1566,9 +1608,9 @@ async function loadFeed(force){
     if(a.length){feed={at:Date.now(),items:a.map(({snip,...v})=>({...v,at:v.at||agoToTime(v.when)})).sort((x,y)=>y.at-x.at).slice(0,400)};try{localStorage.setItem('calm-feed',JSON.stringify(feed))}catch(e){}}
     $('#cnewm').textContent='';
   }catch(e){if(clT==='new')$('#cnewm').textContent='مقدرتش أجيب الجديد. اتأكد من الإنترنت ودوس تحديث.'}
-  feeding=false;renderChans();if(clT==='new')drawFeed();
+  feeding=false;if(svc!=='yt')return;renderChans();if(clT==='new')drawFeed();
 }
-function drawFeed(){const a=feedItems().slice(0,150);a.forEach(v=>seenT.set(v.id,v.title));$('#cnewl').innerHTML=a.map((v,i)=>card(v,i,true)).join('');if(!a.length&&!feeding&&!$('#cnewm').textContent)$('#cnewm').textContent='لسه مفيش جديد هنا.'}
+function drawFeed(){const a=feedItems().slice(0,150);a.forEach(v=>seenT.set(v.id,v.title));$('#cnewl').innerHTML=a.map((v,i)=>card(v,i,true)).join('');if(!a.length&&!feeding&&!scFeeding&&!$('#cnewm').textContent)$('#cnewm').textContent='لسه مفيش جديد هنا.'}
 $('#cref').onclick=()=>loadFeed(true);
 $('#cnewl').addEventListener('click',e=>{const li=e.target.closest('li'),v=li&&feedItems()[+li.dataset.i];if(v)tapItem(e,v,()=>play({v:v.id,chan:v.ch}),drawFeed)});
 
@@ -1576,16 +1618,18 @@ $('#cnewl').addEventListener('click',e=>{const li=e.target.closest('li'),v=li&&f
 const whenOf=v=>v.when||(v.at?ago(v.at):'');
 function card(v,ref,withCh,why){
   const dots='<button class="del dots" aria-label="خيارات">⋮</button>',at=`data-i="${esc(ref)}"`;
-  if(v.type==='p')return `<li ${at}><button class="item hi"><span class="th">${v.thumb?`<img src="${esc(v.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:''}</span><span class="tx"><span class="t">${esc(v.title||'قائمة')}</span><span class="m">${v.count?esc(v.count):'قائمة'}${saved[v.id]?' · محفوظة ✓':''}</span></span></button>${dots}</li>`;
+  if(v.type==='p')return `<li ${at}><button class="item hi"><span class="th${isScL(v.id)?' sq':''}">${v.thumb?`<img src="${esc(v.thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:''}</span><span class="tx"><span class="t">${esc(v.title||'قائمة')}</span><span class="m">${v.count?esc(v.count):'قائمة'}${saved[v.id]?' · محفوظة ✓':''}</span></span></button>${dots}</li>`;
   if(v.type==='post')return `<li ${at}><div class="post"><span class="m">${esc(v.when||'')}</span><div class="txt" dir="auto">${linkify(v.text)}</div>${v.poll.map(p=>`<div class="poll" dir="auto">${esc(p)}</div>`).join('')}${v.imgs.map(u=>`<img src="${esc(u)}" alt="" loading="lazy">`).join('')}${v.video?`<button class="item hi" data-pv="${esc(v.video.id)}">${th(v.video.id)}<span class="tx"><span class="t">${esc(v.video.title)}</span></span></button>`:''}<span class="m">${[v.likes&&'👍 '+v.likes,v.votes].filter(Boolean).map(esc).join(' · ')}</span></div></li>`;
   const p=progOf(v.id),pct=p.done?100:p.dur?Math.min(100,p.t/p.dur*100|0):0;
   if(v.type==='s')return `<li ${at}><button class="item"><span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/oar2.jpg" alt="" loading="lazy" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg'">${pct?`<i style="width:${pct}%"></i>`:''}</span><span class="t" data-id="${esc(v.id)}">${esc(v.title||ttl(v.id)||'…')}</span><span class="m">${esc(v.views||'')}</span></button>${dots}</li>`;
   const meta=[withCh&&chans[v.ch]?chans[v.ch].name:'',v.views,whenOf(v),v.members?'للأعضاء':'',v.soon?'لسه ما بدأش':'',p.done?'خلصته ✓':''].filter(Boolean);
-  return `<li ${at}><button class="item hi"><span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${v.live?'<b class="live">مباشر</b>':v.dur?`<b>${esc(v.dur)}</b>`:''}${pct?`<i style="width:${pct}%"></i>`:''}</span><span class="tx"><span class="t" data-id="${esc(v.id)}">${esc(v.title||ttl(v.id)||'…')}</span><span class="m">${meta.map(esc).join(' · ')}</span>${why?`<span class="m why">${why}</span>`:''}</span></button>${dots}</li>`;
+  if(v.pv)meta.push('معاينة بس من غير Go+');if(v.no)meta.push('مقفول في بلدك');
+  return `<li ${at}><button class="item hi">${isSc(v.id)?'<span class="th sq">'+scThumb(v.id):`<span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`}${v.live?'<b class="live">مباشر</b>':v.dur?`<b>${esc(v.dur)}</b>`:''}${pct?`<i style="width:${pct}%"></i>`:''}</span><span class="tx"><span class="t" data-id="${esc(v.id)}">${esc(v.title||ttl(v.id)||'…')}</span><span class="m">${meta.map(esc).join(' · ')}</span>${why?`<span class="m why">${why}</span>`:''}</span></button>${dots}</li>`;
 }
 /* a tap on an entry: its ⋮ menu, or open it */
 function tapItem(e,v,open,redraw){
   if(!e.target.closest('button'))return;
+  const sl=e.target.closest('[data-scl]');if(sl){openScSaved(sl.dataset.scl);return}
   const yt=e.target.closest('[data-yt]');if(yt){openYt(yt.dataset.yt,+yt.dataset.s);return}
   const c=e.target.closest('[data-copy]');if(c){copyText(c.dataset.copy);return}
   const pv=e.target.closest('[data-pv]');if(pv){openYt(pv.dataset.pv);return}
@@ -1593,30 +1637,31 @@ function tapItem(e,v,open,redraw){
   if(v.type==='post')return;
   if(v.type==='p'){openList(v);return}
   if(v.soon){toast('الفيديو ده لسه ما بدأش.');return}
+  if(v.no){toast('المقطع ده صاحبه أو SoundCloud قافله في بلدك.');return}
   open();
 }
 function openList(p){const sv=saved[p.id]&&saved[p.id].ids.length?saved[p.id]:null,chan=cc?cc.k:p.ch;play(sv?{list:p.id,ids:sv.ids,ptitle:sv.name,chan}:{list:p.id,ptitle:p.title,ask:true,chan})}
 function listMenu(p,redraw){
   sheet(p.title||'قائمة',(saved[p.id]?'':opt('save','احفظها في القوائم المحفوظة'))+opt('copy','انسخ الرابط'),b=>closeThen(async()=>{
-    if(b.dataset.o==='copy'){copyText('https://www.youtube.com/playlist?list='+p.id);return}
+    if(b.dataset.o==='copy'){copyText(isScL(p.id)?scUrl(p.link||''):'https://www.youtube.com/playlist?list='+p.id);return}
     toast('بحفظ القائمة…');
-    try{const ids=await fullList(p.id);saveList(p.id,p.title,ids);toast('اتحفظت «'+p.title+'» ('+ids.length+' فيديو).');if(redraw)redraw()}catch(e){toast('مقدرتش أحفظ القائمة. جرب تاني.')}
+    try{const ids=await fullList(p.id);saveList(p.id,p.title,ids);toast('اتحفظت «'+p.title+'» ('+ids.length+' '+unitOf(p.id)+').');if(redraw)redraw()}catch(e){toast('مقدرتش أحفظ القائمة. جرب تاني.')}
   }));
 }
 function saveList(list,name,ids){
-  saved[list]={name:name||'قائمة محفوظة',ids:ids.filter(id=>!shorts.has(id)),created:Date.now()};persistSaved();
+  const sec=isScL(list)?scOf(list).sec:'';saved[list]={name:name||'قائمة محفوظة',ids:ids.filter(id=>!shorts.has(id)),created:Date.now(),...(sec?{sec}:{})};persistSaved();
   ids.forEach(id=>{const t=seenT.get(id);if(t&&!titles[id])titles[id]=t});try{localStorage.setItem('calm-titles',JSON.stringify(titles))}catch(e){}
   renderSaved();
 }
 
 /* ---------- a channel's page ---------- */
 const chMem={}; // channels opened since the app started, so coming back is instant and in the same place
-const VT={tab:'videos',title:'الفيديوهات'};
+const VT={tab:'videos',title:'الفيديوهات'},VTS={tab:'videos',title:'المقاطع'},vtOf=k=>isSc(k)?VTS:VT;
 function openChan(k){
   if(!chans[k])return;
   const old=chMem[k]&&Date.now()-chMem[k].at<12e5?chMem[k]:null;
   chY=scrollY;pushNav();
-  cc=chMem[k]=old||{k,at:Date.now(),tabs:[VT],tab:'videos',q:'',st:{},info:null,unseen:false,y:0};
+  cc=chMem[k]=old||{k,at:Date.now(),tabs:[vtOf(k)],tab:'videos',q:'',st:{},info:null,unseen:false,y:0};
   chans[k].seen=Date.now();saveChans();
   $('#cl').classList.add('hide');$('#cv').classList.remove('hide');$('#cq').value=cc.q;deep();
   drawHead();drawChan();if(!old)scrollTo(0,0);else scrollTo(0,cc.y);
@@ -1627,8 +1672,8 @@ const stKey=c=>c.tab==='search'?'search:'+c.q:c.tab,stOf=c=>c.st[stKey(c)]=c.st[
 async function loadInfoOf(c){
   if(c.info||c.infoBusy)return;c.infoBusy=true;
   try{
-    const s=await source(),i=await s.info(chans[c.k]);c.info=i;
-    c.tabs=i.tabs.length?i.tabs.slice():[VT];if(i.about)c.tabs.push({tab:'about',title:'عن القناة'});
+    const s=await source(c.k),i=await s.info(chans[c.k]);c.info=i;
+    c.tabs=i.tabs.length?i.tabs.slice():[vtOf(c.k)];if(i.about)c.tabs.push({tab:'about',title:isSc(c.k)?'عن الحساب':'عن القناة'});
     const ch=chans[c.k];if(ch&&((i.name&&i.name!==ch.name)||(i.img&&i.img!==ch.img))){if(i.name)ch.name=i.name;if(i.img)ch.img=i.img;saveChans()}
     if(cc===c){drawHead();if(c.tab!=='search'&&!c.tabs.some(t=>t.tab===c.tab))csub(c.tabs[0].tab)}
   }catch(e){}
@@ -1648,7 +1693,7 @@ async function loadMore(c,s=stOf(c),t=null){
   const my=++s.n,first=s.next===undefined;s.busy=true;s.err='';if(cc===c&&stOf(c)===s)drawFoot();
   let got=[];
   try{
-    const src=s.from||await source();const tab=t||(c.tab==='search'?{tab:'search'}:c.tabs.find(t=>t.tab===c.tab)||VT);s.tab=tab;
+    const src=s.from||await source(c.k);const tab=t||(c.tab==='search'?{tab:'search'}:c.tabs.find(t=>t.tab===c.tab)||VT);s.tab=tab;
     let r;
     try{r=first?await src.first(chans[c.k],tab,c.q):await src.next(s.next);if(first)s.from=src}
     catch(e){if(!(first&&src===srcNative&&['videos','shorts','live'].includes(tab.tab)))throw e;r=await srcBasic.first(chans[c.k],tab);s.from=srcBasic} // YouTube changed something: the older way still gives the latest 200
@@ -1675,7 +1720,7 @@ function drawChan(added){
 }
 function drawFoot(){
   const s=stOf(cc),m=$('#cmsg2'),none=cc.tab!=='about'&&s.next===null&&!s.items.length;
-  m.textContent=s.err||(s.busy?'بحمّل…':none?(cc.tab==='search'?'مفيش في القناة دي حاجة عن «'+cc.q+'».':'مفيش حاجة هنا.'):cc.unseen&&s.items.length&&!$('#cgrid').children.length?'خلصت كل اللي ظهر لحد دلوقتي ✓':s.next?'':s.note||'');
+  m.textContent=s.err||(s.busy?'بحمّل…':none?(cc.tab==='search'?(isSc(cc.k)?'مفيش في الحساب ده حاجة عن «':'مفيش في القناة دي حاجة عن «')+cc.q+'».':'مفيش حاجة هنا.'):cc.unseen&&s.items.length&&!$('#cgrid').children.length?'خلصت كل اللي ظهر لحد دلوقتي ✓':s.next?'':s.note||'');
   $('#cmore').classList.toggle('hide',cc.tab==='about'||s.busy||s.next===null||(!s.items.length&&!s.err));$('#cmore').textContent=s.err?'جرب تاني':'المزيد';
   moreObs.unobserve($('#cmore'));if(!s.err&&(s.dry||0)<3)moreObs.observe($('#cmore')); // after 3 pages with nothing to show, wait for a tap
 }
@@ -1686,7 +1731,7 @@ $('#csub').addEventListener('click',e=>{const b=e.target.closest('button');if(b&
 $('#csort').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||!cc)return;const s=stOf(cc);
   if(b.dataset.u){cc.unseen=!cc.unseen;s.dry=0;drawChan();return}
-  if(b.dataset.all){const v=s.items.find(x=>(x.type==='v'||x.type==='s')&&!x.soon&&!x.members&&!seenNow(x));if(v)playQueue(s.items,v,s);return}
+  if(b.dataset.all){const v=s.items.find(x=>(x.type==='v'||x.type==='s')&&!x.soon&&!x.members&&!x.no&&!seenNow(x));if(v)playQueue(s.items,v,s);return}
   const o=s.sorts[+b.dataset.o];if(!o||o.on)return;
   s.sorts.forEach(x=>x.on=0);o.on=1;s.n++;s.busy=false;s.items=[];s.next=o.next;s.err='';drawChan();loadMore(cc);
 });
@@ -1702,7 +1747,7 @@ $('#cgrid').addEventListener('click',e=>{
 });
 /* plays v, with the videos around it as they are on the screen; the list goes on as far as the channel does */
 function playQueue(row,v,s){
-  const c=cc,ok=x=>x.type===v.type&&!x.soon&&(!x.members||x===v)&&(!seenNow(x)||x===v),ids=row.filter(ok).map(x=>x.id);
+  const c=cc,ok=x=>x.type===v.type&&!x.soon&&!x.no&&(!x.members||x===v)&&(!seenNow(x)||x===v),ids=row.filter(ok).map(x=>x.id);
   cc.y=scrollY;
   play({queue:true,list:'q:'+c.k,ids,pos:ids.indexOf(v.id),chan:c.k,ptitle:chans[c.k].name,short:v.type==='s',
     more:s?moreOf(c,s,ok):null});
@@ -1739,6 +1784,10 @@ function openSearch(q){
 }
 async function runSearch(g,ks){
   g.busy=true;g.total=ks.length;g.done=0;g.bad=[];drawSearch();
+  if(svc==='sc'){
+    try{const r=await scSearch(ks.map(k=>chans[k]),g.q,n=>{g.done=n;if(g===gs)drawSearch()});g.items=r.items;g.bad=r.bad}catch(e){g.bad=ks.slice()}
+    g.busy=false;if(g===gs)drawSearch();return;
+  }
   const src=await source();let got=[];
   const order=a=>{ // best word match first, then YouTube's own order, a video from each channel in turn
     a.forEach(x=>{const s=score(x.v,g.qs);x.s=(s?10+s:0)-x.r*.12});return a.sort((x,y)=>y.s-x.s);
@@ -1761,16 +1810,16 @@ async function runSearch(g,ks){
 }
 function drawSearch(){
   const g=gs;if(!g)return;const a=g.items.map((v,i)=>({v,i})).filter(x=>!g.only||x.v.type===g.only);
-  $('#gsort').innerHTML=[['','الكل'],['v','فيديوهات'],['p','قوائم تشغيل']].map(x=>`<button data-o="${x[0]}" aria-pressed="${g.only===x[0]}">${x[1]}</button>`).join('');
+  $('#gsort').innerHTML=[['','الكل'],['v',svc==='sc'?'مقاطع':'فيديوهات'],['p',svc==='sc'?'قوايم':'قوائم تشغيل']].map(x=>`<button data-o="${x[0]}" aria-pressed="${g.only===x[0]}">${x[1]}</button>`).join('');
   $('#glist').innerHTML=a.map(x=>card(x.v,x.i,true,whyOf(x.v,g.qs)||(x.v.type==='p'&&chans[x.v.ch]?esc(chans[x.v.ch].name):''))).join('');
   const more=Object.values(g.ch).some(c=>c.next);
-  $('#gmore').classList.toggle('hide',g.busy||!(more||g.bad.length));$('#gmore').textContent=g.bad.length?'جرب تاني القنوات اللي ماردّتش ('+g.bad.length+')':'نتايج أكتر';
-  $('#gmsg').textContent=g.busy?(g.total>1?'بيدوّر… '+g.done+' من '+g.total+' قناة':'بيدوّر…'):g.bad.length&&g.bad.length===g.total?'يوتيوب مش بيرد دلوقتي. اتأكد من الإنترنت وجرب تاني.':!g.items.length&&!g.note?'مفيش في قنواتك المحفوظة حاجة عن «'+g.q+'».':!g.items.length&&g.note?'ملقتش حاجة عن «'+g.q+'» في قنواتك. '+g.note:g.note;
+  $('#gmore').classList.toggle('hide',g.busy||!(more||g.bad.length));$('#gmore').textContent=g.bad.length?(svc==='sc'?'جرب تاني الحسابات اللي ماردّتش (':'جرب تاني القنوات اللي ماردّتش (')+g.bad.length+')':'نتايج أكتر';
+  $('#gmsg').textContent=g.busy?(g.total>1?'بيدوّر… '+g.done+' من '+g.total+(svc==='sc'?' حساب':' قناة'):'بيدوّر…'):g.bad.length&&g.bad.length===g.total?(svc==='sc'?'SoundCloud':'يوتيوب')+' مش بيرد دلوقتي. اتأكد من الإنترنت وجرب تاني.':!g.items.length&&!g.note?(svc==='sc'?'مفيش في حساباتك المحفوظة حاجة عن «':'مفيش في قنواتك المحفوظة حاجة عن «')+g.q+'».':!g.items.length&&g.note?'ملقتش حاجة عن «'+g.q+'» في قنواتك. '+g.note:g.note;
 }
 $('#gsf').addEventListener('submit',e=>{e.preventDefault();const q=$('#gsq').value.trim();$('#gsq').blur();if(q)openSearch(q)});
 $('#gqf').addEventListener('submit',e=>{e.preventDefault();const q=$('#gq').value.trim();$('#gq').blur();if(q)openSearch(q)});
 $('#gsort').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&gs){gs.only=b.dataset.o;drawSearch()}});
-$('#gmore').onclick=()=>{if(!gs||gs.busy)return;const g=gs;runSearch(g,g.bad.length?g.bad.slice():Object.keys(g.ch).filter(k=>chans[k]&&g.ch[k].next))};
+$('#gmore').onclick=()=>{if(!gs||gs.busy)return;const g=gs;runSearch(g,svc==='sc'?chKeys():g.bad.length?g.bad.slice():Object.keys(g.ch).filter(k=>chans[k]&&g.ch[k].next))};
 $('#glist').addEventListener('click',e=>{const li=e.target.closest('li'),v=li&&gs&&gs.items[+li.dataset.i];if(v)tapItem(e,v,()=>play({v:v.id,chan:v.ch}),drawSearch)});
 function closeSearch(){gs=null;$('#cres').classList.add('hide');$('#clmain').classList.remove('hide');$('#gsq').value='';deep();scrollTo(0,chY)}
 $('#gback').onclick=()=>navBack(closeSearch);
@@ -1781,7 +1830,7 @@ function clearInfo(){vi={id:null};$('#vinfo').innerHTML='';$('#vmeta').textConte
 async function loadInfo(){
   const id=curVid();if(!id||vi.id===id)return;clearInfo();const my=vi={id};
   try{
-    const s=await source();if(!s.video)return;
+    const s=await source(id);if(!s.video)return;
     const d=viMem.get(id)||await s.video(id);viMem.set(id,d);if(vi!==my)return;
     vi.d=d;vi.src=s;drawInfo();
   }catch(e){}
@@ -1795,6 +1844,7 @@ function linkify(t){
       const y=parse(p);
       if(y&&y.v)return `<button type="button" data-yt="${esc(y.v)}" data-s="${y.t||0}">${esc(p)}</button>`;
       if(/(^|\.)(youtube\.com|youtu\.be)$/i.test(host))return esc(p);
+      if(scOn&&/(^|\.)soundcloud\.com$/i.test(host))return `<button type="button" data-scl="${esc(p)}">${esc(p)}</button>`;
       return NATIVE()?`<button type="button" data-copy="${esc(p)}">${esc(p)}</button>`:`<a href="${esc(p)}" target="_blank" rel="noopener nofollow">${esc(p)}</a>`;
     }
     return p.split(new RegExp(TIMES.source,'g')).map((x,j)=>j%3===2?`<button type="button" data-s="${hms(x)}"><bdi dir="ltr">${x}</bdi></button>`:esc(x)).join('');
@@ -1810,7 +1860,7 @@ function chaptersOf(d){
 function drawInfo(){
   const d=vi.d,k=d.chId,sv=!!chans[k],ch=vi.ch=chaptersOf(d);
   $('#vmeta').textContent=[d.views,d.date,d.likes&&'👍 '+d.likes].filter(Boolean).join(' · ');
-  $('#vinfo').innerHTML=(k?`<div id="vch"><div class="crow">${d.chImg?`<img src="${esc(d.chImg)}" alt="">`:''}<span class="tx"><span class="t">${esc(d.chName)}</span><span class="m">${esc(d.subs)}</span></span><button class="ghost" type="button" data-ch="${sv?'open':'save'}">${sv?'افتح القناة':'احفظ القناة'}</button></div></div>`:'')
+  $('#vinfo').innerHTML=(k?`<div id="vch"><div class="crow">${d.chImg?`<img src="${esc(d.chImg)}" alt="">`:''}<span class="tx"><span class="t">${esc(d.chName)}</span><span class="m">${esc(d.subs)}</span></span><button class="ghost" type="button" data-ch="${sv?'open':'save'}">${isSc(k)?(sv?'افتح الحساب':'احفظ الحساب'):sv?'افتح القناة':'احفظ القناة'}</button></div></div>`:'')
     +(d.about?`<details><summary>الوصف</summary><div class="txt" dir="auto">${linkify(d.about)}</div></details>`:'')
     +(ch.length?`<details id="vchap"><summary>الفصول (${ch.length})</summary>${ch.map((c,i)=>`<button type="button" class="chap" data-s="${c.t}" data-n="${i}"><bdi dir="ltr">${fmt(c.t)}</bdi><span dir="auto">${esc(c.title)}</span></button>`).join('')}</details>`:'')
     +(sv&&d.comments?'<details id="vcom"><summary>التعليقات</summary><div class="csort" id="comsort"></div><div id="coml"></div><button class="ghost hide" type="button" id="commore" style="margin:12px 0">تعليقات أكتر</button><p class="mut" id="comm" role="status"></p></details>':'');
@@ -1838,11 +1888,12 @@ async function moreComments(reset){
 }
 $('#vinfo').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const D=b.dataset;
-  if(D.yt)openYt(D.yt,+D.s);
+  if(D.scl)openScSaved(D.scl);
+  else if(D.yt)openYt(D.yt,+D.s);
   else if(D.copy)copyText(D.copy);
   else if(D.s!=null){unhold();try{player.seekTo(+D.s,true);player.playVideo()}catch(_){}scrollTo(0,0)}
-  else if(D.ch==='save'){const d=vi.d;chans[d.chId]={id:d.chId,name:d.chName||d.chId,img:d.chImg||'',up:'UU'+d.chId.slice(2),added:Date.now(),seen:Date.now()};saveChans();renderChans();drawInfo();toast('اتحفظت «'+d.chName+'» في القنوات.')}
-  else if(D.ch==='open'){const k=vi.d.chId;if(cc&&cc.k===k){navBack(back);return}const go=()=>{tab('chan');openChan(k)};closeThen(()=>cc||gs?closeThen(go):go())}
+  else if(D.ch==='save'){const d=vi.d;chans[d.chId]={id:d.chId,name:d.chName||d.chId,img:d.chImg||'',...(isSc(d.chId)?{}:{up:'UU'+d.chId.slice(2)}),added:Date.now(),seen:Date.now()};saveChans();renderChans();drawInfo();toast(isSc(d.chId)?'اتحفظ «'+d.chName+'» في حسابات SoundCloud.':'اتحفظت «'+d.chName+'» في القنوات.')}
+  else if(D.ch==='open'){const k=vi.d.chId;if(cc&&cc.k===k){navBack(back);return}const go=()=>{tab(isSc(k)?'sc':'chan');openChan(k)};closeThen(()=>cc||gs?closeThen(go):go())}
   else if(D.cs!=null){const c=vi.com;if(!c||c.busy||c.on===+D.cs)return;c.on=+D.cs;c.next=c.sorts[c.on];moreComments(true)}
   else if(b.id==='commore')moreComments();
   else if(D.rep){
@@ -1861,6 +1912,277 @@ async function openYt(id,s){
     if(chans[d.chId]){$('#toast').innerHTML='';play({v:id,t:s||0,chan:d.chId})}else toast('الفيديو ده من قناة مش محفوظة عندك («'+(d.chName||'؟')+'»).');
   }catch(e){toast('مقدرتش أفتح الفيديو ده.')}
 }
+/* ================= SoundCloud =================
+   Only inside the Android app (it needs the app's helper to read SoundCloud's pages). A SoundCloud account is kept with the
+   channels under 's:<number>', a track is 's:<number>' and a playlist 'sl:<number>', so history, progress, speed, notes and
+   lists hold them like videos. The sound always comes from SoundCloud's own embedded player. */
+const srcSc={
+  full:true,
+  async info(c){
+    const u=await native('scUser',{id:num(c.id)}),tabs=[{tab:'videos',title:'المقاطع'}];
+    if(u.lists)tabs.push({tab:'playlists',title:'القوائم'},{tab:'albums',title:'الألبومات'});
+    return {id:c.id,name:u.name,about:u.about,img:u.img,banner:u.banner,subs:nfc.format(u.followers)+' متابع',videos:nfc.format(u.tracks)+' مقطع',tabs};
+  },
+  async first(c,tab,q){
+    if(tab.tab==='search')return {items:(await scSearch([c],q)).items,next:null};
+    const r=await this.next({id:num(c.id),tab:tab.tab});
+    if(tab.tab==='videos')r.sorts=[{title:'الأحدث',next:{id:num(c.id),tab:'videos'},on:1},{title:'الأشهر',next:{id:num(c.id),tab:'popular'}},{title:'الأقدم',next:{old:c}}];
+    return r;
+  },
+  async next(n){
+    if(n.old){
+      const all=n.all||(await scArchive(n.old)).slice().sort((a,b)=>(a.at||0)-(b.at||0)),pos=n.pos||0,part=all.slice(pos,pos+50);
+      return {items:part.map(scItem),next:pos+50<all.length?{...n,all,pos:pos+50}:null};
+    }
+    const r=await native('scTab',n.more?{next:n.more,tab:n.tab}:{id:n.id,tab:n.tab});
+    return {items:r.items.map(scItem),next:r.next?{...n,more:r.next}:null};
+  },
+  async video(id){
+    const x=await native('scInfo',{id:num(id),sec:scOf(id).sec||''}),u=x.user||{};scItem(x);
+    return {id,title:x.title,views:x.plays?nfc.format(x.plays)+' استماع':'',date:x.at?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{dateStyle:'medium'}).format(new Date(x.at)):'',likes:x.likes?nfc.format(x.likes):'',about:x.about||'',
+      chId:u.id,chName:u.name,chImg:u.img,subs:nfc.format(u.followers||0)+' متابع',chapters:[],comments:''};
+  },
+  async list(id,onPage){
+    const r=await native('scList',{id:num(id),sec:scSec(id)}),out=r.items.map(x=>scItem(x).id);
+    scKeep(out);if(onPage)onPage(out);return out;
+  }
+};
+const num=id=>String(id||'').replace(/^sl?:/,'');
+const scUrl=x=>'https://soundcloud.com'+x;
+/* an entry as the rest of the page knows it; its picture, maker and link are remembered for the lists */
+const scSeen=new Map();
+function scItem(x){
+  if(x.type==='p'){x.count=x.n+' مقطع';scSeen.set(x.id,x);return x}
+  x.dur=fmt(x.ms/1000);x.views=x.plays?nfc.format(x.plays)+' استماع':'';
+  if(x.title)seenT.set(x.id,x.title);if(x.ch)chOf.set(x.id,x.ch);scSeen.set(x.id,x);return x;
+}
+const scOf=id=>scSeen.get(id)||scMeta[id]||{};
+const scSec=k=>scOf(k).sec||(saved[k]||{}).sec||'';
+/* kept on the phone for what is in the history or a list */
+function scKeep(ids){
+  let n=0;ids.forEach(id=>{const x=scSeen.get(id);if(!x)return;const o={art:x.art||x.thumb||'',by:x.by||'',link:x.link||'',ch:x.ch||'',ms:x.ms||0};if(x.sec)o.sec=x.sec;if(x.pv)o.pv=1;scMeta[id]=o;n++});
+  if(n)svj(SCM,scMeta);
+}
+const scThumb=id=>{const a=scOf(id).art;return a?`<img src="${esc(a)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:''};
+
+/* ---- every track of an account (titles, descriptions, tags), kept on the phone and topped up, for the search and «الأقدم» ---- */
+async function scPages(c,tab,stop){
+  const out=[];let r=await native('scTab',{id:num(c.id),tab,limit:200});
+  for(let i=0;i<200;i++){out.push(...r.items);if(!r.next||stop&&stop(r.items))break;r=await native('scTab',{next:r.next,tab})}
+  return out;
+}
+async function scArchive(c){
+  const x=await ixGet(c.id);if(x&&Date.now()-x.at<36e5)return x.items;
+  try{
+    // now and then the whole list again, so that what was deleted or renamed goes too
+    const whole=!x||Date.now()-(x.full||0)>7*864e5,old=whole?new Set():new Set(x.items.map(v=>v.id));
+    const got=await scPages(c,'videos',a=>!whole&&a.some(v=>old.has(v.id))),ids=new Set(got.map(v=>v.id));
+    const items=got.concat(whole?[]:x.items.filter(v=>!ids.has(v.id)));
+    await ixPut(c.id,{at:Date.now(),full:whole?Date.now():x.full,items});return items;
+  }catch(e){if(x)return x.items;throw e}
+}
+async function scLists(c){
+  const m=scListMem[c.id];if(m&&Date.now()-m.at<18e5)return m.items;
+  const a=[];for(const t of ['playlists','albums'])a.push(...await scPages(c,t));
+  scListMem[c.id]={at:Date.now(),items:a};return a;
+}
+const scListMem={};
+async function scSearch(cs,q,step){
+  const v=[],p=[],bad=[];let n=0;
+  await pool(cs,3,async c=>{
+    try{(await scArchive(c)).forEach(x=>v.push({...x,ch:c.id}));try{(await scLists(c)).forEach(x=>p.push({...x,ch:c.id}))}catch(e){}}catch(e){bad.push(c.id)}
+    if(step)step(++n);
+  });
+  if(bad.length===cs.length&&cs.length)throw new Error('net');
+  const L=rank(p,q).slice(0,20).map(scItem),T=rank(v,q).slice(0,300).map(scItem);
+  return {items:T.slice(0,8).concat(L,T.slice(8)),bad};
+}
+
+/* ---- links ---- */
+const isScLink=t=>/(^|[^\w.-])(?:[\w-]+\.)*soundcloud\.com\/\S/i.test(' '+t);
+const SCERR={badlink:'الرابط ده مش مقطع ولا قايمة ولا حساب على SoundCloud.',notfound:'SoundCloud مش لاقي الرابط ده. ممكن يكون اتمسح، أو خاص ومحتاج الرابط السري كامل.',busy:'SoundCloud بيقول الطلبات كتير دلوقتي. جرب بعد شوية.'};
+const scErr=e=>SCERR[String(e&&e.message)]||'مقدرتش أوصل لـSoundCloud. اتأكد من الإنترنت وجرب تاني.';
+async function openScLink(text){
+  const m=$('#err');
+  if(!await scReady()){m.textContent='روابط SoundCloud بتشتغل في آخر نسخة من تطبيق الأندرويد بس.';return}
+  m.textContent='بفتح الرابط…';
+  try{
+    const r=await native('scResolve',{input:text});m.textContent='';$('#u').value='';
+    if(r.kind==='user'){tab('sc');if(cc)closeChan();clTab('all');scAdd(r.item);return}
+    const x=scItem(r.item);
+    if(r.kind==='track'){if(x.no){m.textContent='المقطع ده صاحبه أو SoundCloud قافله في بلدك.';return}play({v:x.id,t:secs(hmsT(r.t))});return}
+    openList(x);
+  }catch(e){m.textContent=scErr(e)}
+}
+/* «1:05» or «1m5s» */
+const hmsT=t=>/:/.test(t||'')?String(hms(t)):t;
+
+/* ---- accounts ---- */
+function scAdd(u){
+  const m=$('#cmsg'),old=chans[u.id];
+  chans[u.id]=Object.assign({added:Date.now(),seen:Date.now()-6048e5},old,{id:u.id,name:u.name,img:u.img,link:u.link});saveChans();
+  $('#cu').value='';m.textContent=old?'«'+u.name+'» محفوظ عندك قبل كده.':'اتحفظ «'+u.name+'».';renderChans();loadFeed(true);
+}
+async function scAddText(text){
+  const m=$('#cmsg');m.textContent='بجيب الحساب…';
+  try{
+    const r=await native('scResolve',{input:isScLink(text)?text:'https://soundcloud.com/'+text.replace(/^@/,'')});
+    if(r.kind==='user')scAdd(r.item);
+    else m.textContent='ده رابط '+(r.kind==='track'?'مقطع':'قايمة')+'. الصقه في «إضافة رابط» عشان يشتغل، وهنا الصق رابط الحساب نفسه.';
+  }catch(e){m.textContent=scErr(e)}
+}
+
+/* ---- new tracks of the saved accounts ---- */
+let scFeed={at:0,items:[]},scFeeding=false;try{scFeed=JSON.parse(localStorage.getItem('calm-sc-feed'))||scFeed}catch(e){}
+async function loadScFeed(force){
+  const ks=chKeys();if(scFeeding||!ks.length||OFFLINE_COPY&&!navigator.onLine||!force&&Date.now()-scFeed.at<18e5)return;
+  scFeeding=true;const mine=()=>svc==='sc'&&clT==='new';if(mine())$('#cnewm').textContent='بجيب الجديد…';
+  const a=[];let bad=0;
+  await pool(ks,4,async k=>{try{(await native('scTab',{id:num(k),tab:'videos',limit:15})).items.forEach(x=>a.push(x))}catch(e){bad++}});
+  if(a.length){scFeed={at:Date.now(),items:a.map(({snip,...x})=>x).sort((x,y)=>y.at-x.at).slice(0,400)};try{localStorage.setItem('calm-sc-feed',JSON.stringify(scFeed))}catch(e){}}
+  scFeeding=false;if(svc!=='sc')return;
+  if(mine())$('#cnewm').textContent=bad===ks.length?'مقدرتش أجيب الجديد. اتأكد من الإنترنت ودوس تحديث.':'';
+  renderChans();if(clT==='new')drawFeed();
+}
+
+/* ---- SoundCloud's own player, with the same handles as YouTube's, so the rest of the page drives both ---- */
+const scQ=[];
+function scApi(cb){
+  if(window.SC&&SC.Widget)return cb();
+  scQ.push(cb);if($('#sca'))return;
+  const s=document.createElement('script');s.id='sca';s.src='https://w.soundcloud.com/player/api.js';
+  const fail=()=>{clearTimeout(s.t);if(window.SC&&SC.Widget)return;s.remove();scQ.length=0;$('#msg').textContent='تعذر تحميل مشغل SoundCloud. تأكد من الإنترنت وجرب تاني.'};
+  s.onload=()=>{clearTimeout(s.t);if(!(window.SC&&SC.Widget)){fail();return}while(scQ.length)scQ.shift()()};s.onerror=fail;s.t=setTimeout(fail,15000);document.head.appendChild(s);
+}
+const SCW='https://w.soundcloud.com';
+let scSigned=false;
+class ScPlayer{
+  constructor(el,o){this.o=o;this.l=[];this.i=-1;this.st=-1;this.t=0;this.d=0;this.rate=1;this.host=document.getElementById(el);this.n=0;setTimeout(()=>{if(!this.dead)o.events.onReady({target:this})},0)}
+  emit(s){if(this.dead)return;this.st=s;this.o.events.onStateChange({data:s,target:this});scTell()}
+  loadPlaylist(a){this.l=a.playlist;this.i=a.index||0;this.open(this.l[this.i],a.startSeconds||0,true)}
+  cuePlaylist(a){this.l=a.playlist;this.i=a.index||0;this.open(this.l[this.i],a.startSeconds||0,false)}
+  loadVideoById(a){this.l=[];this.i=-1;this.open(a.videoId,a.startSeconds||0,true)}
+  playVideoAt(i){if(i<0||i>=this.l.length)return;this.i=i;this.open(this.l[i],0,true)}
+  open(id,at,go){
+    const m=scOf(id),my=++this.n;this.id=id;this.t=at;this.at=at;this.d=(m.ms||0)/1000;this.pv=false;this.moved=false;this.ended=false;this.st=3;scNote('');
+    const url='https://api.soundcloud.com/tracks/'+num(id)+(m.sec?'?secret_token='+encodeURIComponent(m.sec):''),
+      op={auto_play:!!go,hide_related:true,show_comments:false,show_user:true,show_reposts:false,show_teaser:false,visual:false,buying:false,sharing:false,download:false,show_playcount:false,color:'#0f5c4d'};
+    if(!this.w){
+      const f=this.f=document.createElement('iframe');f.allow='autoplay; encrypted-media';f.title='SoundCloud';
+      f.src=SCW+'/player/?'+new URLSearchParams({url,...op});this.host.replaceWith(f);
+      const w=this.w=SC.Widget(f),E=SC.Widget.Events,on=(k,fn)=>w.bind(E[k],e=>{if(!this.dead)fn(e||{})});
+      on('READY',()=>this.ready());on('PLAY',e=>this.playing(e));on('PLAY_PROGRESS',e=>this.progress(e));
+      on('PAUSE',e=>{if(this.old(e)||this.st===3)return;if(e.currentPosition!=null)this.t=e.currentPosition/1000;if(this.st===1)this.emit(2)});
+      on('SEEK',e=>{if(!this.old(e)&&e.currentPosition!=null){this.t=e.currentPosition/1000;scTell()}});
+      on('FINISH',e=>{if(!this.old(e))this.finish()});on('ERROR',()=>this.fail());
+    }else this.w.load(url,{...op,callback:()=>{if(my===this.n&&!this.dead)this.ready()}});
+    this.go=go;clearTimeout(this.wd);if(go)this.wd=setTimeout(()=>this.stuck(my),15000);
+    scTell();
+  }
+  /* what the player still says about the track before this one */
+  old(e){return e.soundId!=null&&String(e.soundId)!==num(this.id)}
+  ready(){this.sendRate();this.f.contentWindow.postMessage({calmSc:'state'},SCW);this.check();if(this.go)this.w.play()}
+  check(){
+    const my=this.n;this.w.getCurrentSound(s=>{
+      if(my!==this.n||this.dead||!s||String(s.id)!==num(this.id))return;
+      const full=s.full_duration||s.duration||0;if(full)this.d=full/1000;
+      if(s.title){seenT.set(this.id,s.title);if(!scSeen.get(this.id)){const u=s.user||{};scSeen.set(this.id,{...scOf(this.id),title:s.title,art:scOf(this.id).art||String(s.artwork_url||u.avatar_url||'').replace('-large.','-t300x300.'),by:u.username||'',ch:u.id?'s:'+u.id:'',link:String(s.permalink_url||'').replace(/^https?:\/\/[^/]+/,''),ms:full})}}
+      if(s.policy==='BLOCK'){this.fail();return}
+      const was=this.pv;this.pv=s.policy==='SNIP';if(this.pv)scPreview();else if(was)scNote('');
+      scKeep([this.id]);scTell();
+    });
+  }
+  playing(e){if(this.old(e))return;clearTimeout(this.wd);this.sendRate();if(this.at>0&&!this.moved)this.jump();this.ended=false;if(this.st!==1){this.check();this.emit(1)}}
+  progress(e){
+    if(this.old(e)||this.ended)return;const p=(e.currentPosition||0)/1000;
+    if(this.at>0){ // on its way to where he stopped
+      if(!this.moved)this.jump();
+      if(Math.abs(p-this.at)<4||Date.now()-this.moved>6000)this.at=0;else return;
+    }
+    this.t=p;if(this.st===3)this.playing(e);
+  }
+  jump(){if(this.pv){this.at=0;return}this.moved=Date.now();this.w.seekTo(this.at*1000)}
+  finish(){if(this.ended)return;this.ended=true;clearTimeout(this.wd);if(this.pv){this.emit(0);return}this.t=this.d;this.emit(0)}
+  fail(){clearTimeout(this.wd);if(this.dead)return;this.st=-1;scTell();this.o.events.onError({data:'sc'})}
+  /* nothing came: no network, or a track that isn't allowed here */
+  stuck(my){if(my!==this.n||this.dead||this.st===1)return;if(navigator.onLine===false){$('#msg').textContent='النت فصل. جرب تاني.';return}$('#msg').textContent='المقطع لسه مابدأش. دوس ▶ في المشغل، ولو ماشتغلش يبقى مقفول أو النت ضعيف.'}
+  getPlaylist(){return this.l.length?this.l:null}getPlaylistIndex(){return this.i}
+  getVideoData(){return {video_id:this.id,title:titles[this.id]||seenT.get(this.id)||(hist['v:'+this.id]||{}).title||''}}
+  getCurrentTime(){return this.at>0?this.at:this.t}getDuration(){return this.d}getPlayerState(){return this.st}
+  playVideo(){if(this.st===0){this.ended=false;this.w.seekTo(0)}this.w&&this.w.play()}pauseVideo(){this.w&&this.w.pause()}stopVideo(){this.pauseVideo()}
+  seekTo(s){if(this.pv)s=Math.min(s,29);this.at=0;this.t=s;this.ended=false;this.w&&this.w.seekTo(s*1000);scTell()}
+  setPlaybackRate(r){this.rate=r;this.sendRate();scTell()}getPlaybackRate(){return this.rate}
+  sendRate(){try{this.f.contentWindow.postMessage({calmSc:'rate',rate:this.rate},SCW)}catch(e){}}
+  mute(){this.m=true;this.w&&this.w.setVolume(0)}unMute(){this.m=false;this.w&&this.w.setVolume(100)}isMuted(){return !!this.m}
+  destroy(){this.dead=true;this.n++;clearTimeout(this.wd);if(this.f)this.f.remove();scTell(true)}
+}
+/* the line under the player about previews and the sign-in */
+function scNote(html){const n=$('#scnote');n.innerHTML=html;n.classList.toggle('hide',!html)}
+function scPreview(){scNote(scSigned?'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+. لو اشتراكك شغّال، SoundCloud ممكن يكون خرّجك (بيعمل كده كل فترة): <button type="button" class="link" data-n="out">سجّل دخول تاني</button>':'ده جزء من المقطع (30 ثانية) لأنه محتاج Go+. لو عندك اشتراك، دوس «سجّل دخول SoundCloud» اللي جوه المشغل فوق.')}
+$('#scnote').addEventListener('click',e=>{if(e.target.dataset.n==='out'&&player&&player.f)player.f.contentWindow.postMessage({calmSc:'out'},SCW)});
+addEventListener('message',e=>{
+  if(e.origin!==SCW||!e.data||e.data.calmSc!=='signed'||!(player instanceof ScPlayer)||!player.f||e.source!==player.f.contentWindow)return;
+  const now=!!e.data.signed,was=scSigned;scSigned=now;svSigned(now);
+  if(now===was)return;
+  if(now&&player.w){toast('سجّلت دخول SoundCloud.');const at=player.pv?0:player.getCurrentTime();player.open(player.id,at,true)} // the same track again, now as his account hears it
+  else if(!now&&player.pv)scPreview();
+});
+function svSigned(on){try{on?localStorage.setItem('calm-sc-in','1'):localStorage.removeItem('calm-sc-in')}catch(e){}}
+try{scSigned=localStorage.getItem('calm-sc-in')==='1'}catch(e){}
+
+/* ---- the phone's notification and lock screen ---- */
+let scLast='',scOnAir=false,scWaiting=false;
+function scTell(gone){
+  if(!NATIVE())return;const p=player instanceof ScPlayer?player:null;
+  if(gone||!p||p.dead){if(scOnAir){scOnAir=false;scLast='';native('scNow',{state:'stop'}).catch(()=>{})}return}
+  if(!cur)return;
+  const x=scOf(p.id),state=p.st===1||p.st===3&&p.go||p.st===0&&!hold&&nextIdx()>=0?'play':'pause';
+  if(state==='pause'&&!scOnAir)return;
+  const o={state,title:p.getVideoData().title||'SoundCloud',artist:x.by||'',art:x.art||'',dur:Math.round(p.d*1000),pos:Math.round(p.getCurrentTime()*1000),rate:p.rate,next:nextIdx()>=0,prev:prevIdx()>=0};
+  const sig=JSON.stringify([o.state,o.title,o.art,o.dur,o.rate,o.next,o.prev,Math.round((o.pos-(o.state==='play'?Date.now()*p.rate:0))/3000)]);
+  if(sig===scLast)return;scLast=sig;scOnAir=true;native('scNow',o).catch(()=>{});scListen();
+}
+/* waits for the buttons pressed there */
+async function scListen(){
+  if(scWaiting)return;scWaiting=true;
+  while(scOnAir){
+    let c='';try{c=await native('scWait')}catch(e){await new Promise(r=>setTimeout(r,1500))}
+    if(!c||!(player instanceof ScPlayer))continue;
+    if(c==='play'){if(hold){const h=hold;unhold();goTo(h.nx>=0?h.nx:h.i)}else player.playVideo()}
+    else if(c==='pause')player.pauseVideo();
+    else if(c==='next'){const n=nextIdx();if(n>=0){unhold();goTo(n)}}
+    else if(c==='prev'){const n=prevIdx();if(n>=0&&player.getCurrentTime()<5){unhold();goTo(n)}else{unhold();player.seekTo(0)}}
+    else if(c.startsWith('seek:'))player.seekTo(+c.slice(5)/1000);
+  }
+  scWaiting=false;
+}
+
+/* ---- the tab: it shares the channels' screen, and only what is said there changes ---- */
+async function scReady(){try{await rich()}catch(e){}return scOn}
+function applySvc(){
+  const s=svc==='sc',t=(q,a,b)=>{$(q).textContent=s?a:b},ph=(q,a,b)=>{$(q).placeholder=s?a:b;$(q).setAttribute('aria-label',s?a:b)};
+  t('#cltabs [data-c="all"]','حساباتي','قنواتي');
+  ['#gsq','#gq'].forEach(q=>ph(q,'دوّر في كل حساباتك','دوّر في كل قنواتك'));ph('#cq','دوّر جوه الحساب','دوّر جوه القناة');
+  $('#cu').placeholder=s?'رابط الحساب على SoundCloud أو اسمه':NATIVE()?'رابط القناة (@الاسم أو /channel/)':'رابط القناة أو @الاسم';
+  $('#tab-chan').classList.toggle('sc',s);$('#cmsg').textContent='';$('#cu').value='';$('#gsq').value='';$('#cnewm').textContent='';
+  renderChans();clTab('all');
+}
+function scShow(){
+  if(!scOn)return;document.querySelector('.tabs [data-t="sc"]').classList.remove('hide');$('#scacct').classList.remove('hide');
+  document.querySelector('label[for="u"]').textContent='الصق رابط يوتيوب أو SoundCloud';$('#u').placeholder='https://…';
+}
+/* a SoundCloud link in a description: it opens only when it belongs to a saved account */
+async function openScSaved(url){
+  toast('بشوف الرابط…');const at=[cur,cc,gs];
+  try{
+    const r=await native('scResolve',{input:url}),ch=r.kind==='user'?r.item.id:r.item.ch;if(at[0]!==cur||at[1]!==cc||at[2]!==gs)return; // he moved on meanwhile
+    if(!chans[ch]){toast('الرابط ده من حساب مش محفوظ عندك («'+(r.item.by||r.item.name||'؟')+'»).');return}
+    $('#toast').innerHTML='';
+    if(r.kind==='user'){if(cc&&cc.k===ch)return;const go=()=>{tab('sc');openChan(ch)};!$('#view').classList.contains('hide')?closeThen(()=>cc||gs?closeThen(go):go()):cc||gs?closeThen(go):go();return}
+    const x=scItem(r.item);if(x.no){toast('المقطع ده صاحبه أو SoundCloud قافله في بلدك.');return}
+    if(r.kind==='track')play({v:x.id,chan:ch});else openList(x);
+  }catch(e){toast(scErr(e))}
+}
 $('#kinp').value=ck;
 $('#ksave').onclick=async()=>{
   ck=$('#kinp').value.trim();try{localStorage.setItem(KK,ck)}catch(e){}
@@ -1871,7 +2193,7 @@ $('#ksave').onclick=async()=>{
 if(NATIVE()){$('#kset').classList.add('hide');$('#cu').placeholder='رابط القناة (@الاسم أو /channel/)'}
 else if(!ck){$('#kset').open=true;$('#cmsg').textContent=KEYTIP}
 /* the app marks the page a moment after load: hide the key section once it's known (the app is keyless) */
-function keyCheck(){if(!NATIVE())return;$('#kset').classList.add('hide');$('#cu').placeholder='رابط القناة (@الاسم أو /channel/)';if($('#cmsg').textContent===KEYTIP)$('#cmsg').textContent=''}
+function keyCheck(){if(!NATIVE())return;rich();$('#kset').classList.add('hide');if(svc==='yt')$('#cu').placeholder='رابط القناة (@الاسم أو /channel/)';if($('#cmsg').textContent===KEYTIP)$('#cmsg').textContent=''}
 try{new MutationObserver(keyCheck).observe(document.documentElement,{attributes:true,attributeFilter:['data-calm-app']})}catch(e){}
 addEventListener('load',keyCheck);setTimeout(keyCheck,1500);
 renderChans();
@@ -1902,7 +2224,7 @@ const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 function reloadState(){
   try{hist=JSON.parse(lsGet(KEY))||{}}catch(e){hist={}}
   try{saved=JSON.parse(lsGet(SK))||{}}catch(e){saved={}}
-  try{chans=JSON.parse(lsGet(CK))||{}}catch(e){chans={}}
+  loadChans();scMeta=ld(SCM);
   try{titles=JSON.parse(lsGet('calm-titles'))||{}}catch(e){titles={}}
   try{links=JSON.parse(lsGet(LK))||{}}catch(e){links={}}
   migrateHist();prog=ld(PK);speeds=ld(SPK);notes=ld(NK);set=ld(STK);seedProg();

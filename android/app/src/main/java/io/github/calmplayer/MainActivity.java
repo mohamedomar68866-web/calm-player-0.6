@@ -73,6 +73,8 @@ public class MainActivity extends Activity {
     GeckoSession session;
     boolean canGoBack, fullscreen;
 
+    ScSignIn signIn;
+
     GeckoSession.PromptDelegate.FilePrompt pendingFile;
     GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult;
 
@@ -194,7 +196,10 @@ public class MainActivity extends Activity {
 
     class Progress implements GeckoSession.ProgressDelegate {
         @Override
-        public void onPageStart(GeckoSession s, String url) { pageUrl = url == null ? "" : url; pageSeq++; }
+        public void onPageStart(GeckoSession s, String url) {
+            pageUrl = url == null ? "" : url; pageSeq++;
+            if (ScService.self != null) ScService.update(MainActivity.this, scStopped()); // the page that was playing is gone
+        }
 
         @Override
         public void onPageStop(GeckoSession s, boolean success) {
@@ -222,6 +227,7 @@ public class MainActivity extends Activity {
         root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         chooser = buildChooser();
         root.addView(chooser, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        signIn = new ScSignIn(this, root);
         setContentView(root);
 
         if (runtime == null) {
@@ -278,7 +284,18 @@ public class MainActivity extends Activity {
         String h = x.getHost(), p = x.getPath() == null ? "" : x.getPath();
         if (h == null || !"https".equals(x.getScheme())) return false;
         h = h.toLowerCase();
-        // Google sign-in hops through country domains too (google.com.eg, accounts.google.com.eg ...)
+        if (isGoogleSignIn(u)) return true;
+        if (h.equals("accounts.youtube.com") || h.equals("consent.youtube.com")) return true;
+        if (isYouTube(h) && (p.startsWith("/signin") || p.startsWith("/accounts"))) return true;
+        return false;
+    }
+
+    /** Google sign-in hops through country domains too (google.com.eg, accounts.google.com.eg ...) */
+    static boolean isGoogleSignIn(String u) {
+        Uri x = Uri.parse(u);
+        String h = x.getHost(), p = x.getPath() == null ? "" : x.getPath();
+        if (h == null || !"https".equals(x.getScheme())) return false;
+        h = h.toLowerCase();
         java.util.regex.Matcher g = GOOGLE.matcher(h);
         if (g.matches()) {
             String sub = g.group(1) == null ? "" : g.group(1);
@@ -286,8 +303,6 @@ public class MainActivity extends Activity {
             if ((sub.equals("www.") || sub.isEmpty()) && (p.startsWith("/accounts") || p.startsWith("/recaptcha")
                     || p.startsWith("/sorry") || p.startsWith("/signin") || p.startsWith("/a/") || p.startsWith("/intl/"))) return true;
         }
-        if (h.equals("accounts.youtube.com") || h.equals("consent.youtube.com")) return true;
-        if (isYouTube(h) && (p.startsWith("/signin") || p.startsWith("/accounts"))) return true;
         return false;
     }
 
@@ -312,6 +327,14 @@ public class MainActivity extends Activity {
         if (p.isEmpty() || p.equals("/")) return true;
         for (String page : YT_PAGES) if (p.startsWith(page)) return true;
         return false;
+    }
+
+    /** SoundCloud's own site (home, search, feed ...), which must never show. Its embedded player and sign-in are other hosts. */
+    static boolean soundCloudPage(String u) {
+        String h = u == null ? null : Uri.parse(u).getHost();
+        if (h == null) return false;
+        h = h.toLowerCase();
+        return h.equals("soundcloud.com") || h.equals("www.soundcloud.com") || h.equals("m.soundcloud.com") || h.equals("on.soundcloud.com");
     }
 
     void outsideBlocked() {
@@ -341,8 +364,8 @@ public class MainActivity extends Activity {
 
         @Override
         public GeckoResult<AllowOrDeny> onSubframeLoadRequest(GeckoSession s, LoadRequest r) {
-            // the embedded YouTube player lives in a frame (/embed/...), but YouTube's own pages may not
-            if (youTubePage(r.uri)) {
+            // the embedded players live in frames (YouTube's /embed/..., SoundCloud's w.soundcloud.com), but their sites' own pages may not
+            if (youTubePage(r.uri) || soundCloudPage(r.uri)) {
                 android.util.Log.w("CalmNav", "blocked frame " + r.uri);
                 return GeckoResult.fromValue(AllowOrDeny.DENY);
             }
@@ -351,6 +374,8 @@ public class MainActivity extends Activity {
 
         @Override
         public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
+            // the sign-in of SoundCloud's own player: a window of its own, which can go nowhere else and closes when done
+            if (ScSignIn.starts(uri)) return GeckoResult.fromValue(signIn.open());
             if (allowed(uri)) {
                 ui.post(() -> s.loadUri(uri)); // open sign-in in the same screen
             } else {
@@ -631,6 +656,17 @@ public class MainActivity extends Activity {
                 case "dlAck":
                     Dl.ack(a, ar.optJSONArray("jobs"));
                     return GeckoResult.fromValue(Boolean.TRUE);
+                case "scNow":
+                    // what SoundCloud's player is doing, for the notification and the lock screen
+                    if (!page.equals(ONLINE)) return GeckoResult.fromException(new Exception("denied"));
+                    ScService.update(a, ar);
+                    if (ar.optString("state").equals("play")) DownloadService.askOnce(a);
+                    return GeckoResult.fromValue(Boolean.TRUE);
+                case "scWait":
+                    // answered with the next button pressed there, or with nothing after a while
+                    if (!page.equals(ONLINE)) return GeckoResult.fromException(new Exception("denied"));
+                    a.ui.post(() -> scWait(res));
+                    return res;
                 case "mode": {
                     // the page's own switch between offline and online
                     String to = ar.optString("to");
@@ -661,6 +697,29 @@ public class MainActivity extends Activity {
                     return GeckoResult.fromException(new Exception("unknown"));
             }
         }
+    }
+
+    /* ---------- buttons of the SoundCloud notification, on their way to the page (main thread only) ---------- */
+    static GeckoResult<Object> scWaiter;
+    static final java.util.ArrayDeque<String> scQueue = new java.util.ArrayDeque<>();
+    static final Handler scUi = new Handler(Looper.getMainLooper());
+    static final Runnable scNothing = () -> { GeckoResult<Object> w = scWaiter; scWaiter = null; if (w != null) w.complete(""); };
+
+    static void scWait(GeckoResult<Object> res) {
+        scUi.removeCallbacks(scNothing);
+        scNothing.run(); // an older request, e.g. of a page that was reloaded
+        if (!scQueue.isEmpty()) { res.complete(scQueue.poll()); return; }
+        scWaiter = res;
+        scUi.postDelayed(scNothing, 18000);
+    }
+
+    static void scCommand(String cmd) {
+        scUi.post(() -> {
+            GeckoResult<Object> w = scWaiter;
+            if (w != null) { scWaiter = null; scUi.removeCallbacks(scNothing); w.complete(cmd); return; }
+            if (scQueue.size() >= 4) scQueue.poll();
+            scQueue.add(cmd);
+        });
     }
 
     /* The online site and the offline copy are two different web origins, so each keeps its own storage.
@@ -838,9 +897,17 @@ public class MainActivity extends Activity {
         try { if (in != null) in.close(); } catch (Exception ignored) {}
     }
 
+    static JSONObject scStopped() {
+        JSONObject o = new JSONObject();
+        try { o.put("state", "stop"); } catch (Exception ignored) {}
+        return o;
+    }
+
     @Override
     protected void onDestroy() {
         if (current == this) current = null;
+        signIn.close();
+        if (ScService.self != null) ScService.update(this, scStopped());
         closeSession(session);
         super.onDestroy();
     }
@@ -853,6 +920,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (signIn.back()) return;
         if (chooser.getVisibility() == View.VISIBLE) { super.onBackPressed(); return; }
         if (fullscreen) { session.exitFullScreen(); return; }
         if (canGoBack) { session.goBack(); return; }

@@ -1,0 +1,5 @@
+/* SoundCloud's own player inside Calm Player: its «Follow» button is the only way to its sign-in, so it says what it's used for */
+.sc-button-follow{font-size:0!important;width:auto!important;padding-inline:8px!important}
+.sc-button-follow::before{display:none!important}
+.sc-button-follow::after{content:"سجّل دخول SoundCloud";font-size:12px;line-height:inherit}
+html[data-calm-signed] .sc-button-follow{display:none!important}

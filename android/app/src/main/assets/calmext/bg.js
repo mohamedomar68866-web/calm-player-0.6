@@ -422,6 +422,13 @@ async function latest(id) {
   return (await channelTab({ id, tab: 'videos' })).items.slice(0, 15).map((v) => Object.assign(v, { ch: id }));
 }
 
+/* The embedded SoundCloud player offers its sign-in only behind its «Follow» button, which would also follow whoever made
+   the track. Calm Player uses that button for the sign-in alone (see sc.js), so the follow itself never leaves the phone. */
+try {
+  browser.webRequest.onBeforeRequest.addListener((d) => ({ cancel: d.method !== 'GET' && d.method !== 'OPTIONS' }),
+    { urls: ['https://api-widget.soundcloud.com/me/followings*', 'https://api-v2.soundcloud.com/me/followings*'] }, ['blocking']);
+} catch (e) {}
+
 /* ---------- SoundCloud: public pages of the accounts the user saved ----------
    The same service soundcloud.com uses for its own pages. No account is used here and no sound is read:
    SoundCloud's own embedded player does all the playing. */
@@ -557,9 +564,9 @@ async function scInfo(a) {
 
 async function handle({ op, args }, page) {
   if (op === 'localList' || op === 'localStatus' || op === 'localPlay' || op === 'thumb' || op === 'dlStart' || op === 'dlStatus' || op === 'dlCancel' || op === 'dlOptions' || op === 'dlDone' || op === 'dlAck'
-    || op === 'mode' || op === 'stateGet' || op === 'stateSave') {
+    || op === 'mode' || op === 'stateGet' || op === 'stateSave' || op === 'scNow' || op === 'scWait') {
     // handled by the app itself (phone files and the built-in player)
-    if ((op === 'mode' || op === 'stateGet' || op === 'stateSave') && !page) throw new Error('denied');
+    if ((op === 'mode' || op === 'stateGet' || op === 'stateSave' || op === 'scNow' || op === 'scWait') && !page) throw new Error('denied');
     const r = await browser.runtime.sendNativeMessage('calm', { op, args: args || {}, page });
     if (typeof r === 'string' && (op === 'localList' || op === 'localStatus' || op === 'dlStatus' || op === 'dlOptions' || op === 'dlDone' || op === 'stateGet' || op === 'stateSave')) return JSON.parse(r);
     return r;

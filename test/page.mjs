@@ -24,6 +24,18 @@ const inject = (opts) => {
     seekTo(t) { this.t = t; } playVideo() { this.emit(1); } pauseVideo() { this.emit(2); } stopVideo() {} destroy() {} mute() {} unMute() {} isMuted() { return false; }
     setPlaybackRate(r) { this.r = r; } getPlaybackRate() { return this.r || 1; }
   } };
+  // pretend SoundCloud player: SC.Widget over the page's own frame, driven from the tests through window.__w
+  if (opts.sc) window.SC = { Widget: Object.assign((f) => {
+    const h = {}, w = window.__w = { f, h, vol: 100, pos: 0, loads: [], seeks: [], policy: 'ALLOW', plays: 0,
+      num: (u) => decodeURIComponent(u).match(/tracks\/(\d+)/)[1],
+      bind(k, fn) { h[k] = fn; }, fire(k, e) { if (h[k]) h[k](Object.assign({ soundId: +w.id }, e)); },
+      load(u, o) { w.id = w.num(u); w.url = u; w.pos = 0; w.loads.push(w.id); setTimeout(() => { o.callback && o.callback(); if (o.auto_play) w.play(); }, 20); },
+      play() { w.plays++; if (w.on) return; w.on = 1; setTimeout(() => { w.fire('PLAY', { currentPosition: w.pos }); w.fire('PLAY_PROGRESS', { currentPosition: w.pos }); }, 5); }, pause() { w.on = 0; w.fire('PAUSE', { currentPosition: w.pos }); },
+      seekTo(ms) { w.seeks.push(ms); w.pos = ms; w.fire('SEEK', { currentPosition: ms }); if (w.on) w.fire('PLAY_PROGRESS', { currentPosition: ms }); }, setVolume(v) { w.vol = v; },
+      end() { w.on = 0; w.fire('FINISH', { currentPosition: 6e5 }); },
+      getCurrentSound(cb) { setTimeout(() => cb({ id: +w.id, title: 'مقطع ' + w.id, policy: +w.id % 10 === 7 ? 'SNIP' : 'ALLOW', duration: 6e5, full_duration: 6e5, user: { id: 11, username: 'أحمد' }, permalink_url: 'https://soundcloud.com/ahmed/t' + w.id }), 5); } };
+    w.id = w.num(new URL(f.src).searchParams.get('url')); w.loads.push(w.id); w.url = f.src; setTimeout(() => { h.READY && h.READY({}); }, 20); return w;
+  }, { Events: Object.fromEntries(['READY', 'PLAY', 'PAUSE', 'FINISH', 'SEEK', 'ERROR', 'PLAY_PROGRESS'].map((k) => [k, k])) }) };
   if (opts.store) for (const k in opts.store) if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(opts.store[k]));
   if (opts.key) localStorage.setItem('calm-key', opts.key);
   if (!opts.app) return;
@@ -36,7 +48,7 @@ const inject = (opts) => {
   const sorts = (ch, k) => [{ title: 'الأحدث', next: [ch, k, 0].join('='), on: 1 }, { title: 'الرائجة', next: [ch, 'pop', 0].join('='), on: 0 }, { title: 'الأقدم', next: [ch, 'old', 0].join('='), on: 0 }, ...(ch.endsWith('A') ? [{ title: 'الأعضاء فقط', next: [ch, 'mem', 0].join('='), on: 0 }] : [])];
   const T = { home: 'الصفحة الرئيسية', videos: 'الفيديوهات', shorts: 'Shorts', live: 'البث المباشر', courses: 'الدورات التدريبية', playlists: 'قوائم التشغيل', posts: 'المنشورات' };
   const ops = {
-    caps: () => ({ yt: 2 }), stateGet: () => null, stateSave: () => ({ saved: true, at: Date.now() }), dlDone: () => [], isShorts: () => [], localStatus: () => ({}),
+    caps: () => (opts.sc ? { yt: 2, sc: 1 } : { yt: 2 }), stateGet: () => null, stateSave: () => ({ saved: true, at: Date.now() }), dlDone: () => [], isShorts: () => [], localStatus: () => ({}),
     resolveChannel: () => ({ id: 'UC' + 'n'.repeat(22), name: 'قناة جديدة', img: '' }),
     channelInfo: ({ id }) => ({ id, name: 'قناة ' + id.slice(-1), about: 'شرح مواد هندسة\nالموقع https://example.com/a\n', img: '', banner: '', subs: '119 ألف مشترك', videos: '1.1 ألف من الفيديوهات', tabs: (id.endsWith('A') ? ['home', 'videos', 'shorts', 'courses', 'playlists', 'posts'] : ['videos', 'live', 'playlists']).map((t) => ({ tab: t, title: T[t], params: 'x' })) }),
     channelTab: (a) => {
@@ -52,7 +64,20 @@ const inject = (opts) => {
     comments: ({ next }) => next.startsWith('r') ? { items: [{ id: 'r1', text: 'رد', when: 'قبل يوم', name: '@x', img: '', likes: '', replies: '', more: '' }], next: '', sorts: [], count: '' } : { items: [{ id: next + 'a', text: 'شرح ممتاز عند 1:30', when: 'قبل يومين', name: '@student', img: '', owner: 0, likes: '12', replies: '1', more: 'r=1', pinned: 1 }], next: next === 'c=0' ? 'c=1' : '', sorts: next === 'c=0' ? ['c=0', 'c=9'] : [], count: '2' },
     latest: ({ ids }) => ({ items: ids.flatMap((id) => [0, 1, 2].map((n) => Object.assign(vid(id, n), { ch: id, at: Date.now() - (n + 1) * 36e5 }))), bad: [] }),
   };
-  addEventListener('message', async (e) => { const d = e.data; if (!d || d.calm !== 'req') return; window.__calls.push([d.op, d.args]); let out; try { if (opts.oldApp && ['caps', 'channelInfo', 'channelTab', 'latest', 'videoInfo', 'playlist', 'comments'].includes(d.op)) throw new Error('denied'); const f = ops[d.op]; if (!f) throw new Error('denied'); await new Promise((r) => setTimeout(r, 10)); out = { data: f(d.args) }; } catch (x) { out = { error: x.message }; } postMessage({ calm: 'res', id: d.id, ...out }, location.origin); });
+  /* pretend SoundCloud: account 11 has 130 tracks (every tenth ends in 7: a preview), account 12 has 3 */
+  const trk = (u, i) => ({ type: 'v', id: 's:' + (u * 1000 + i), title: i === 60 ? 'محاضرة الإنتروبيا' : i === 61 ? 'لقاء' : 'مقطع رقم ' + i, ...(i === 61 ? { snip: 'كلام عن الثرموديناميكا' } : {}), ms: 6e5, plays: 1500 + i, at: Date.now() - (i + 1) * 36e5, ch: 's:' + u, by: u === 11 ? 'أحمد' : 'منى', art: 'https://i1.sndcdn.com/artworks-x' + i + '-t300x300.jpg', link: '/u' + u + '/t' + i, ...(i % 10 === 7 ? { pv: 1 } : {}), ...(i === 3 ? { no: 1 } : {}) });
+  const TOT = { 11: 130, 12: 3 }, usr = (u) => ({ id: 's:' + u, name: u === 11 ? 'أحمد' : 'منى', img: '', about: 'عن الحساب', followers: 1200, tracks: TOT[u], lists: 1, link: '/u' + u, banner: '' });
+  const set = (u) => ({ type: 'p', id: 'sl:' + u + '5', title: 'قايمة الثرموديناميكا', n: 5, ch: 's:' + u, by: '', thumb: '', link: '/u' + u + '/sets/a' });
+  if (opts.sc) Object.assign(ops, {
+    scResolve: ({ input }) => { if (/discover|bad/.test(input)) throw new Error('badlink'); if (/sets/.test(input)) return { kind: 'list', item: set(11) }; if (/\/t(\d+)/.test(input)) { const m = /u(\d+)\/t(\d+)/.exec(input); return { kind: 'track', item: trk(+m[1], +m[2]), t: (/t=([\d:]+)/.exec(input) || [])[1] }; } return { kind: 'user', item: usr(/mona|u12/.test(input) ? 12 : 11) }; },
+    scUser: ({ id }) => usr(+id),
+    scTab: (a) => { if (a.tab === 'playlists' && a.id) return { items: [set(+a.id)], next: '' }; if (a.tab === 'albums') return { items: [], next: '' };
+      const [u, f, l] = a.next ? a.next.split('=').map(Number) : [+a.id, 0, a.limit || 50]; return { items: Array.from({ length: Math.min(l, TOT[u] - f) }, (_, i) => trk(u, f + i)), next: f + l < TOT[u] ? [u, f + l, l].join('=') : '' }; },
+    scList: () => Object.assign(set(11), { items: [0, 1, 2, 4, 5].map((i) => trk(11, i)) }), scTracks: ({ ids }) => ids.map((x) => trk(11, +x.slice(2) % 1000)),
+    scInfo: ({ id }) => Object.assign(trk(id / 1000 | 0, id % 1000), { about: 'وصف 1:30 و https://soundcloud.com/u12/t1', likes: 9, user: usr(id / 1000 | 0) }),
+    scNow: (a) => { window.__now = a; return true; }, scWait: () => new Promise((r) => { window.__press = r; }),
+  });
+  addEventListener('message', async (e) => { const d = e.data; if (!d || d.calm !== 'req') return; window.__calls.push([d.op, d.args]); let out; try { if (opts.oldApp && ['caps', 'channelInfo', 'channelTab', 'latest', 'videoInfo', 'playlist', 'comments'].includes(d.op)) throw new Error('denied'); const f = ops[d.op]; if (!f) throw new Error('denied'); await new Promise((r) => setTimeout(r, 10)); out = { data: await f(d.args) }; } catch (x) { out = { error: x.message }; } postMessage({ calm: 'res', id: d.id, ...out }, location.origin); });
 };
 
 const A = 'UC' + 'a'.repeat(21) + 'A', B = 'UC' + 'b'.repeat(21) + 'B';
@@ -198,7 +223,8 @@ const run = async (t) => {
   await c.route(/.*/, (r) => {
     const u = new URL(r.request().url()); if (u.hostname === 'localhost') return r.continue();
     if (u.hostname === 'www.googleapis.com') { const j = keyed(u, ctx); return r.fulfill({ status: j.status || 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(j) }); }
-    if (u.hostname.includes('ytimg')) return r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="hsl(' + (u.pathname.length * 37 + u.pathname.charCodeAt(14) * 13) % 360 + ' 30% 40%)"/></svg>' });
+    if (u.hostname === 'w.soundcloud.com') return r.fulfill({ contentType: 'text/html', body: '<body style="background:#ddd">SoundCloud player' });
+    if (u.hostname.includes('ytimg') || u.hostname.includes('sndcdn')) return r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="hsl(' + (u.pathname.length * 37 + (u.pathname.charCodeAt(14) || 0) * 13) % 360 + ' 30% 40%)"/></svg>' });
     if (u.hostname.includes('fonts.g') && process.env.FONT) return u.pathname.includes('css') ? r.fulfill({ contentType: 'text/css', body: [400, 600].map((w) => `@font-face{font-family:"IBM Plex Sans Arabic";font-weight:${w};src:url(https://fonts.gstatic.com/${w}.woff2)}`).join('') }) : r.fulfill({ contentType: 'font/woff2', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(process.env.FONT.replace('400', u.pathname.slice(1, 4))) });
     if (u.pathname === '/oembed') return r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"title":"عنوان من يوتيوب"}' });
     return r.abort();
@@ -209,6 +235,71 @@ const run = async (t) => {
   catch (e) { bad++; console.log('FAIL ' + t.name + ': ' + String(e.message).slice(0, 400) + (errs.length ? ' | ' + errs[0] : '')); await shot(p, 'FAIL-' + tests.indexOf(t)); }
   await c.close();
 };
+/* ---- SoundCloud ---- */
+const scStore = { ...store, 'calm-sc-chan': { 's:11': { id: 's:11', name: 'أحمد', img: '', added: 1 }, 's:12': { id: 's:12', name: 'منى', img: '', added: 2 } } };
+const scApp = { app: 1, sc: 1, store: scStore, lists: { PLbigbigbig: big } };
+const toSc = async (p, name = 'أحمد') => { await until(p, () => !document.querySelector('[data-t=sc]').classList.contains('hide')); await p.click('.tabs [data-t=sc]'); await p.locator('#clist .item', { hasText: name }).click(); await until(p, () => document.querySelectorAll('#cgrid li').length > 2); };
+const playing = (p, id) => until(p, (i) => player && player.id === i && player.st === 1, id, id + ' plays');
+T('SC: not on the site, nor in an older app', { store: scStore }, async (p) => { await p.waitForTimeout(300); ok(!await p.locator('[data-t=sc]').isVisible(), 'tab on the site'); await p.fill('#u', 'https://soundcloud.com/u11/t1'); await p.press('#u', 'Enter'); await until(p, () => /تطبيق الأندرويد/.test(document.querySelector('#err').textContent)); ok(!(await p.locator('#clist').innerText()).includes('منى'), 'an account among the channels'); });
+T('SC: older app', app, async (p) => { await p.waitForTimeout(300); ok(!await p.locator('[data-t=sc]').isVisible(), 'tab in an older app'); });
+T('SC: accounts apart from channels, both ways', scApp, async (p) => {
+  await toSc(p); await shot(p, 'sc-account'); await p.click('#cback'); eq(await p.locator('#clist .t').allInnerTexts(), ['منى', 'أحمد']); await shot(p, 'sc-tab');
+  await p.click('.tabs [data-t=chan]'); eq(await p.locator('#clist .t').allInnerTexts(), ['قناة أ', 'قناة ب']); await p.locator('#clist .dots').first().click(); await p.click('#sheetb [data-o=pin]'); await p.waitForTimeout(100);
+  const k = await p.evaluate(() => [Object.keys(JSON.parse(localStorage['calm-chan-v1'])).length, Object.keys(JSON.parse(localStorage['calm-sc-chan'])).length]); eq(k, [2, 2]); await toChan(p); eq(await txt(p, '#csub button:nth-child(2)'), 'الفيديوهات');
+});
+T('SC: add an account by its link or name, not a track', { ...scApp, store }, async (p) => {
+  await until(p, () => !document.querySelector('[data-t=sc]').classList.contains('hide')); await p.click('.tabs [data-t=sc]'); await p.fill('#cu', 'mona'); await p.press('#cu', 'Enter'); await until(p, () => /اتحفظ «منى»/.test(document.querySelector('#cmsg').textContent)); eq((await calls(p, 'scResolve'))[0][1].input, 'https://soundcloud.com/mona');
+  await p.fill('#cu', 'https://soundcloud.com/u11/t4'); await p.press('#cu', 'Enter'); await until(p, () => /رابط مقطع/.test(document.querySelector('#cmsg').textContent)); await p.fill('#cu', 'https://soundcloud.com/discover'); await p.press('#cu', 'Enter'); await until(p, () => /مش مقطع/.test(document.querySelector('#cmsg').textContent)); eq(await n(p, '#clist li'), 1);
+});
+T('SC: a whole account, its orders and playlists', scApp, async (p) => {
+  await toSc(p); await until(p, () => document.querySelectorAll('#csub button').length === 4); eq(await p.locator('#csub button').allInnerTexts(), ['المقاطع', 'القوائم', 'الألبومات', 'عن الحساب']);
+  for (let i = 0; i < 20 && await n(p, '#cgrid li') < 130; i++) { await p.evaluate(() => scrollTo(0, document.body.scrollHeight)); await p.waitForTimeout(60); } eq(await n(p, '#cgrid li'), 130);
+  await p.click('#csort [data-o="2"]'); await until(p, () => /رقم 129/.test((document.querySelector('#cgrid .t') || {}).textContent)); ok(/معاينة/.test(await p.locator('#cgrid li', { hasText: 'رقم 127' }).innerText()), 'preview mark');
+  await p.click('#csub [data-s=playlists]'); await until(p, () => /5 مقطع/.test(document.querySelector('#cgrid').innerText)); await p.locator('#cgrid .item').first().click(); await playing(p, 's:11000'); eq(await n(p, '#plist li'), 5); ok(await p.locator('#ask').isVisible(), 'offer to save');
+  await p.click('#ask [data-a=y]'); await p.click('#ask [data-a=s]'); await until(p, () => /اتحفظت/.test(document.querySelector('#ask').textContent)); await p.goBack(); await p.waitForTimeout(100); await p.click('#cback'); await p.click('.tabs [data-t=saved]'); ok(/قايمة الثرموديناميكا[\s\S]*SoundCloud[\s\S]*مقطع/.test(await txt(p, '#saved')), await txt(p, '#saved'));
+  const calls2 = (await calls(p, 'isShorts')).flatMap((c) => c[1].ids); ok(!calls2.some((x) => /^s:/.test(x)), 'asked YouTube about tracks');
+});
+T('SC: search inside one account and in all, by title, description and playlist', scApp, async (p) => {
+  await toSc(p); await p.fill('#cq', 'انتروبيا'); await p.press('#cq', 'Enter'); await until(p, () => /الإنتروبيا/.test(document.querySelector('#cgrid').innerText)); await p.fill('#cq', 'زقزوق لالولي'); await p.press('#cq', 'Enter'); await until(p, () => /مفيش في الحساب ده/.test(document.querySelector('#cmsg2').textContent)); await p.click('#cback');
+  await p.fill('#gsq', 'ثرموديناميكا'); await p.press('#gsq', 'Enter'); await until(p, () => /من الوصف/.test(document.querySelector('#glist').innerText)); ok(/قايمة الثرموديناميكا/.test(await txt(p, '#glist')), 'playlist found'); await shot(p, 'sc-search');
+  ok(!(await calls(p, 'channelTab')).length, 'YouTube was asked'); await p.locator('#glist .item', { hasText: 'لقاء' }).first().click(); await playing(p, 's:11061');
+});
+T('SC: plays on by itself, resumes, and keeps its place in history', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await shot(p, 'sc-player'); eq(await p.evaluate(() => [document.querySelector('#stage').className, getComputedStyle(document.querySelector('.dl')).display !== 'none' && !document.querySelector('.dl').classList.contains('hide')]), ['snd', false]);
+  ok(!(await p.evaluate(() => cur.ids)).includes('s:11003'), 'a closed track in the queue'); await until(p, () => /استماع/.test(document.querySelector('#vmeta').textContent));
+  await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 95000 }); save(false); }); let h = await p.evaluate(() => hist['v:s:11001']); eq([h.t, h.dur, h.chan, h.title], [95, 600, 's:11', 'مقطع رقم 1']);
+  await p.evaluate(() => __w.fire('PLAY_PROGRESS', { currentPosition: 3000, soundId: 999 })); eq(await p.evaluate(() => player.getCurrentTime()), 95, 'an old track moved it');
+  await p.evaluate(() => __w.end()); await playing(p, 's:11002'); ok(await p.evaluate(() => progOf('s:11001').done), 'not marked finished'); ok(!await p.locator('#cover').isVisible(), 'end screen between tracks');
+  await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 200000 }); }); await p.goBack(); await p.waitForTimeout(150); ok(await p.locator('#cv').isVisible(), 'not on the account'); eq(await p.evaluate(() => window.__now.state), 'stop');
+  await p.click('#cback'); await p.click('.tabs [data-t=main]'); ok(/مقطع رقم 2/.test(await txt(p, '#cont')), 'continue row'); await p.locator('#cont .item').first().click(); await playing(p, 's:11002'); await until(p, () => __w.seeks.includes(200000) && player.getCurrentTime() === 200); await p.goBack();
+  await p.click('.tabs [data-t=hist]'); await until(p, () => /SoundCloud/.test(document.querySelector('#hist').innerText)); await shot(p, 'sc-hist');
+});
+T('SC: a preview leaves no ✓ and no place, and says why', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(7).click(); await playing(p, 's:11007'); await until(p, () => /30 ثانية/.test(document.querySelector('#scnote').textContent)); await shot(p, 'sc-preview');
+  await p.evaluate(() => { __w.fire('PLAY_PROGRESS', { currentPosition: 25000 }); __w.end(); }); await playing(p, 's:11008'); eq(await p.evaluate(() => [progOf('s:11007').done, hist['v:s:11007'].t, hist['v:s:11007'].done, document.querySelector('#scnote').classList.contains('hide')]), [false, 0, false, true]);
+});
+T('SC: speed, notes, lists of its own, break and errors', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(4).click(); await playing(p, 's:11004'); await p.click('#spd'); await p.click('#sheetb [data-o="1.5"]'); await until(p, () => player.getPlaybackRate() === 1.5);
+  await p.evaluate(() => __w.fire('PLAY_PROGRESS', { currentPosition: 61000 })); await p.click('#nbtn'); await p.fill('#ntext', 'فكرة'); await p.press('#ntext', 'Enter'); await until(p, () => /1:01/.test(document.querySelector('#notes').innerText));
+  await p.click('#svb'); ok(/أسمعه بعدين/.test(await txt(p, '#sheetb')) && !/أشوفه بعدين/.test(await txt(p, '#sheetb')), 'its own later list'); await p.click('#sheetb [data-o="my:sc-later"]'); await until(p, () => saved['my:sc-later'] && saved['my:sc-later'].sc === 1); await p.goBack(); await p.waitForTimeout(80);
+  await p.evaluate(() => __w.fire('ERROR')); await until(p, () => /مقفول في بلدك/.test(document.querySelector('#msg').textContent)); await p.goBack(); await p.waitForTimeout(80); await p.click('#cback'); await p.click('.tabs [data-t=notes]'); ok(/مقطع رقم 4[\s\S]*فكرة/.test(await txt(p, '#nall')), 'note');
+  await p.locator('#nall .note', { hasText: 'فكرة' }).click(); await playing(p, 's:11004'); await until(p, () => __w.seeks.includes(61000)); await p.goBack(); await p.click('.tabs [data-t=saved]'); await p.locator('#saved .item', { hasText: 'أسمعه' }).click(); await playing(p, 's:11004');
+});
+T('SC: links, YouTube to SoundCloud and back', scApp, async (p) => {
+  await until(p, () => !document.querySelector('[data-t=sc]').classList.contains('hide')); await p.fill('#u', 'Listen to this on #SoundCloud https://on.soundcloud.com/u11/t9?t=1:05'); await p.press('#u', 'Enter'); await playing(p, 's:11009'); await until(p, () => __w.seeks.includes(65000));
+  await until(p, () => document.querySelector('#vinfo [data-scl]')); await p.locator('#vinfo summary').first().click(); await p.click('#vinfo [data-scl]'); await playing(p, 's:12001'); await p.goBack(); await until(p, () => !document.querySelector('#home').classList.contains('hide'));
+  await p.fill('#u', 'https://youtu.be/oldvideo001'); await p.press('#u', 'Enter'); await until(p, () => window.__p && window.__p.st === 1); eq(await p.evaluate(() => [document.querySelector('#stage').className, window.__now.state, player instanceof ScPlayer]), ['', 'stop', false]); await p.goBack();
+  await p.fill('#u', 'https://soundcloud.com/u11/sets/a'); await p.press('#u', 'Enter'); await playing(p, 's:11000'); await p.goBack(); await p.fill('#u', 'https://soundcloud.com/discover'); await p.press('#u', 'Enter'); await until(p, () => /مش مقطع/.test(document.querySelector('#err').textContent));
+});
+T('SC: buttons of the notification', scApp, async (p) => {
+  await toSc(p); await p.locator('#cgrid .item').nth(1).click(); await playing(p, 's:11001'); await until(p, () => window.__now && window.__now.state === 'play' && window.__press); eq(await p.evaluate(() => [__now.title, __now.artist, __now.next, __now.prev]), ['مقطع رقم 1', 'أحمد', true, true]);
+  const press = async (c) => { await until(p, () => window.__press); await p.evaluate((x) => { const f = window.__press; window.__press = null; f(x); }, c); };
+  await press('pause'); await until(p, () => player.st === 2 && window.__now.state === 'pause'); await press('play'); await until(p, () => player.st === 1); await press('next'); await playing(p, 's:11002'); await press('seek:120000'); await until(p, () => __w.seeks.includes(120000)); await press('prev'); await until(p, () => __w.seeks.includes(0)); await press('prev'); await playing(p, 's:11001');
+});
+T('SC: new tracks, and a backup keeps it all', scApp, async (p) => {
+  await until(p, () => !document.querySelector('[data-t=sc]').classList.contains('hide')); await p.click('.tabs [data-t=sc]'); await until(p, () => document.querySelector('#clist .badge')); await p.click('#cltabs [data-c=new]'); await until(p, () => document.querySelectorAll('#cnewl li').length === 18); ok(/أحمد/.test(await txt(p, '#cnewl')) && !/قناة/.test(await txt(p, '#cnewl')), 'whose'); ok((await p.evaluate(() => BK)).includes('calm-sc-chan') && (await p.evaluate(() => SYNC)).includes('calm-sc-meta'), 'backup');
+});
+
 /* the Data API, for the site with a key */
 function keyed(u, ctx) {
   const q = u.searchParams, path = u.pathname.split('/').pop(), v = (i) => ({ snippet: { title: 'الديناميكا الحرارية ' + i, description: 'وصف', publishedAt: '2026-01-01T00:00:00Z', channelId: q.get('channelId') }, contentDetails: { videoId: 'key' + String(i).padStart(8, '0'), videoPublishedAt: '2026-01-01T00:00:00Z' }, id: { videoId: 'key' + String(i).padStart(8, '0') } });
