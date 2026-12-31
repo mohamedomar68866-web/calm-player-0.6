@@ -243,6 +243,7 @@ public class ScService extends Service {
     @Override
     public void onDestroy() {
         if (self == this) self = null;
+        MainActivity.scOver();
         ui.removeCallbacksAndMessages(null);
         if (noisyOn) { try { unregisterReceiver(noisy); } catch (Exception ignored) {} }
         if (focus != null) audio.abandonAudioFocusRequest(focus);

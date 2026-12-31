@@ -376,7 +376,8 @@ public class MainActivity extends Activity {
         @Override
         public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
             // the sign-in of SoundCloud's own player: a window of its own, which can go nowhere else and closes when done
-            if (ScSignIn.starts(uri)) return GeckoResult.fromValue(signIn.open());
+            android.util.Log.i("CalmNav", "new window " + ScSignIn.host(uri) + (uri == null ? "" : " " + Uri.parse(uri).getPath()));
+            if (ScSignIn.starts(uri) || ScService.self != null && ScSignIn.blank(uri)) return GeckoResult.fromValue(signIn.open());
             if (allowed(uri)) {
                 ui.post(() -> s.loadUri(uri)); // open sign-in in the same screen
             } else {
@@ -661,6 +662,7 @@ public class MainActivity extends Activity {
                     // what SoundCloud's player is doing, for the notification and the lock screen
                     if (!page.equals(ONLINE)) return GeckoResult.fromException(new Exception("denied"));
                     ScService.update(a, ar);
+                    a.ui.post(a::scAwake);
                     if (ar.optString("state").equals("play")) DownloadService.askOnce(a);
                     return GeckoResult.fromValue(Boolean.TRUE);
                 case "scWait":
@@ -699,6 +701,28 @@ public class MainActivity extends Activity {
             }
         }
     }
+
+    /* With the screen off the engine puts a page to sleep as soon as its sound stops, so between two SoundCloud tracks the next
+       one never loaded. While SoundCloud's notification is there, the page is kept awake; YouTube's side is left as it was. */
+    boolean shown = true, keptAwake = false, touched = false;
+    static java.lang.ref.WeakReference<MainActivity> scPage = new java.lang.ref.WeakReference<>(null);
+
+    @Override
+    protected void onStart() { super.onStart(); shown = true; if (touched && session != null && session.isOpen()) session.setActive(true); touched = keptAwake = false; }
+
+    @Override
+    protected void onStop() { super.onStop(); shown = false; ui.postDelayed(this::scAwake, 300); }
+
+    void scAwake() {
+        if (shown || session == null || !session.isOpen()) return;
+        scPage = new java.lang.ref.WeakReference<>(this);
+        boolean on = ScService.self != null;
+        if (on || keptAwake) { touched = true; session.setActive(on); }
+        keptAwake = on;
+    }
+
+    /** The notification is gone: a page still in the background may sleep again. */
+    static void scOver() { scUi.post(() -> { MainActivity a = scPage.get(); if (a != null) a.scAwake(); }); }
 
     /* ---------- buttons of the SoundCloud notification, on their way to the page (main thread only) ---------- */
     static GeckoResult<Object> scWaiter;

@@ -18,6 +18,16 @@
     }, P, { defineAs: 'play' });
   } catch (e) {}
 
+  // the player waits for the screen to draw before it starts the next track, and with the screen off nothing is drawn
+  try {
+    const W = window.wrappedJSObject, wait = new Map();
+    let n = 0;
+    const run = (id) => { const x = wait.get(id); if (!x) return; wait.delete(id); try { x.cb(performance.now()); } catch (e) { console.error(e); } };
+    exportFunction((cb) => { const id = ++n; wait.set(id, { cb, at: Date.now() }); window.requestAnimationFrame(() => run(id)); return id; }, W, { defineAs: 'requestAnimationFrame' });
+    exportFunction((id) => { wait.delete(id); }, W, { defineAs: 'cancelAnimationFrame' });
+    setInterval(() => { const t = Date.now() - 400; [...wait].forEach(([id, x]) => { if (x.at < t) run(id); }); }, 250);
+  } catch (e) {}
+
   // only whether there is a sign-in, never what it is
   const signed = () => { try { return /"oauth_token"\s*:\s*"[^"]/.test(localStorage.getItem('WIDGET::local::auth') || ''); } catch (e) { return false; } };
   let told = null;

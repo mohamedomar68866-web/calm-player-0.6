@@ -14,7 +14,8 @@ state(){ adb exec-out run-as $PKG cat files/page-state.json 2>/dev/null; }
 state_at(){ state | python3 -c 'import json,sys
 try: print(json.load(sys.stdin)["at"])
 except Exception: print(0)'; }
-dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml 2>/dev/null; }
+# (a busy screen can make a dump fail, and then the file still holds the screen before it: so it's removed first)
+dump(){ local i; for i in 1 2 3 4; do adb shell "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml" >/dev/null 2>&1; adb exec-out "cat /sdcard/ui.xml 2>/dev/null" | grep '<node' && return; done; }
 # taps the middle of the first thing on screen whose text has $1
 tap_text(){
   local xy
@@ -153,11 +154,11 @@ echo "--- 8: a Go+ track without a sign-in, and where the sign-in opens"
 adb shell "am start -W -n $ACT -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://soundcloud.com/coldplay/how-you-see-the-world-no-2-1" >/dev/null
 check "it says it is a preview" 'wait_text "30 ثانية"'; sleep 6; shot 14-sc-go; texts sc-go
 # the button itself, not the note under the player that names it
-dump | grep -o '<node [^>]*text="سجّل دخول SoundCloud"[^>]*>' | head -1
-BXY=$(dump | python3 -c 'import re,sys
-m=re.search(r"<node [^>]*text=\"سجّل دخول SoundCloud\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",sys.stdin.read())
-print((int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2) if m else None')
-check "the player has a sign-in button" '[ -n "$BXY" ] && [ "$BXY" != None ]'; adb shell input tap $BXY
+button(){ dump | python3 -c 'import re,sys
+m=re.search(r"text=.سجّل دخول SoundCloud. [^>]*bounds=.\[(\d+),(\d+)\]\[(\d+),(\d+)\]",sys.stdin.read())
+print((int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2) if m else None'; }
+BXY=$(button); log "sign-in button at: $BXY"
+check "the player has a sign-in button" '[ -n "$BXY" ]'; adb shell input tap $BXY
 check "the sign-in opens in its own window, on SoundCloud's page" 'wait_text secure.soundcloud.com'; sleep 10; shot 15-sc-signin; texts sc-signin
 tap_text 'إلغاء'; sleep 3; check "and closes" '! dump | grep -q secure.soundcloud.com'; shot 16-sc-back
 
