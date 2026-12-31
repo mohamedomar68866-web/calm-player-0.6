@@ -1,4 +1,3 @@
-const H={0:"610f51841c4b",1:"a32ed7fb4b2b",2:"e62d9875fc4c",3:"7a2faa1dd822",4:"ad7257f4af62",5:"6eb10fb61498",6:"25628f5cd8ed",7:"be512f45adaf",8:"b3ca4ff4e814"};
-for(const k in H){const r=await fetch(`https://widget.sndcdn.com/widget-${k}-${H[k]}.js`),s=await r.text();const a=[...s.matchAll(/download/gi)];console.log('JS chunk',k,r.status,s.length,'download x',a.length);for(const q of a)console.log('JS   ',s.slice(Math.max(0,q.index-120),q.index+160).replace(/\s+/g,' '));for(const q of [...s.matchAll(/widgetParams"\)\.\w+/g)])console.log('JS    reads',q[0])}
-const m=await(await fetch('https://widget.sndcdn.com/widget-9-9cb61d128942.js')).text();console.log('JS params read in the main file:',[...new Set([...m.matchAll(/widgetParams"\)\.(\w+)/g)].map(x=>x[1]))].join(' '),'| CLICK_DOWNLOAD uses',(m.match(/CLICK_DOWNLOAD/g)||[]).length,'| DOWNLOAD_LINK_CLICKED',(m.match(/DOWNLOAD_LINK_CLICKED/g)||[]).length,'| trackDownload',(m.match(/trackDownload/g)||[]).length);
-for(const q of [...m.matchAll(/widgetParams"\)/g)])console.log('JS use',m.slice(q.index-60,q.index+150).replace(/\s+/g,' '));
+const s=await(await fetch('https://widget.sndcdn.com/widget-0-610f51841c4b.js')).text(),i=s.indexOf('sc-button-download",ModelClass');console.log('JS',s.slice(i-250,i+1700));
+for(const k of ['isAudible:function','isAudible='])for(const q of [...s.matchAll(new RegExp(k,'g'))])console.log('JS A',s.slice(q.index,q.index+300));
+const k=s.indexOf('show_download_button:e.');console.log('JS B',s.slice(k-900,k+700));
